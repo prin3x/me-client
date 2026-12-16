@@ -224,7 +224,7 @@
     "@fullcalendar/timeline" "~5.10.1"
     tslib "^2.1.0"
 
-"@fullcalendar/scrollgrid@~5.10.1":
+"@fullcalendar/scrollgrid@5.10.1", "@fullcalendar/scrollgrid@~5.10.1":
   version "5.10.1"
   resolved "https://registry.yarnpkg.com/@fullcalendar/scrollgrid/-/scrollgrid-5.10.1.tgz#808a5173d519ca0f7cc6014f3301cb3cbf5617e5"
   integrity sha512-Hj6gzj2/sUUnozIMC0GBK60/ZTeDchp/Gc2S4F+05W6V4BoUXbIwav+EdAerfNFOv7EXWa9vM9Lq3A53iVWFVg==

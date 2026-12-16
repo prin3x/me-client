@@ -13,6 +13,7 @@ const withTM = require('next-transpile-modules')([
   '@fullcalendar/resource-timeline',
   '@fullcalendar/resource-daygrid',
   '@fullcalendar/resource-timegrid',
+  '@fullcalendar/scrollgrid',
 ]);
 const withLess = require('next-with-less');
 module.exports = withTM(

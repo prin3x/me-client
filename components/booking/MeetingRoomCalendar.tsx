@@ -11,12 +11,13 @@ import FullCalendar from "@fullcalendar/react";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
 import resourceTimeGridPlugin from "@fullcalendar/resource-timegrid";
+import scrollGridPlugin from "@fullcalendar/scrollgrid"; // wide room columns (dayMinWidth)
 import "@fullcalendar/common/main.css";
 import "@fullcalendar/daygrid/main.css"; // all-day row of the time grid uses daygrid styles
 import "@fullcalendar/timegrid/main.css";
 import moment from "moment";
 import { FULL_CANLENDAR_LICENSE } from "../../config";
-import { Col, message, Row, Spin, Tooltip } from "antd";
+import { Button, Col, Grid, message, Row, Spin, Tooltip } from "antd";
 import {
   LeftOutlined,
   LoadingOutlined,
@@ -32,6 +33,8 @@ import {
 import QuickCreateBookingModal, {
   QuickCreateSlot,
 } from "./QuickCreateBookingModal";
+import MobileDayList from "./MobileDayList";
+import { apiErrorMessage, currentSlotStart, isPastSlot } from "./booking-utils";
 
 // import "moment/locale/th"; // without this line it didn't work
 // moment.locale("th");
@@ -48,16 +51,6 @@ const themeValues = {
 
 const toApiDateTime = (d: Date) => moment(d).format("YYYY-MM-DD HH:mm");
 const DAY_END = "19:00"; // matches slotMaxTime and the form's allowed hours
-
-function apiErrorMessage(e: any, fallback: string) {
-  const apiMessage = e?.response?.data?.message || e?.response?.data?.error;
-  const text = Array.isArray(apiMessage)
-    ? apiMessage.join(", ")
-    : apiMessage || fallback;
-  return String(text).includes("Duplicated Booking")
-    ? "That room is already booked at that time."
-    : text;
-}
 
 /** Treat empty values and the literal strings "undefined"/"null" as missing. */
 function cleanText(value?: string | null): string {
@@ -205,6 +198,14 @@ function MeetingRoomCalendar({
   const calendarRef = useRef<any>(null);
   const [quickSlot, setQuickSlot] = useState<QuickCreateSlot | null>(null);
   const [dragging, setDragging] = useState(false);
+  const screens = Grid.useBreakpoint();
+  const isPhone = screens.md === false;
+  // Re-render every minute so the "past" shading and now-line keep up.
+  const [now, setNow] = useState(() => moment());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(moment()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const { data, isLoading, isSuccess } = meetingEventsQuery;
   const events = useMemo(() => {
     if (!data) return [];
@@ -230,14 +231,16 @@ function MeetingRoomCalendar({
           coloredEvent.allDay = true;
           coloredEvent.shortRange = shortDayRange(event.start, event.end);
         }
-        // Only the organiser can drag/resize, and not multi-day bookings
-        // (the server is the real gatekeeper; this just sets expectations).
-        const canEdit =
-          !isMultiDay &&
+        // Only the organiser can drag/resize, not multi-day or finished
+        // bookings (the server is the real gatekeeper; this sets expectations).
+        const isOwn =
           userInfo?.id != null &&
           Number(event.createdBy) === Number(userInfo.id);
+        const canEdit = isOwn && !isMultiDay && moment(event.end).isAfter(now);
         coloredEvent.editable = canEdit; // move + resize
         coloredEvent.resourceEditable = canEdit; // move to another room
+        coloredEvent.isOwn = isOwn;
+        if (isOwn) coloredEvent.classNames = ["booking-own"];
       }
       if (event.type) {
         const foundColor = colorsMap.find(
@@ -250,9 +253,63 @@ function MeetingRoomCalendar({
 
       return coloredEvent;
     });
-  }, [data, userInfo?.id]);
+  }, [data, userInfo?.id, now.format("YYYY-MM-DD HH:mm")]);
 
-  const isBookableDay = (d: Date) => !moment(d).isBefore(moment(), "day");
+  // Grey out time that has already passed on the day being viewed.
+  const pastShade = useMemo(() => {
+    const dayStart = moment(selectDate).startOf("day");
+    const dayEnd = dayStart.clone().add(1, "day");
+    const until = moment.min(currentSlotStart(now), dayEnd);
+    if (!until.isAfter(dayStart)) return [];
+    return [
+      {
+        id: "past-time",
+        start: dayStart.toDate(),
+        end: until.toDate(),
+        display: "background",
+        classNames: ["fc-past-slots"],
+      },
+    ];
+  }, [selectDate, now.format("YYYY-MM-DD HH:mm")]);
+
+  const isToday = moment(selectDate).isSame(now, "day");
+  const goToday = () => setSelectDate(moment().format("YYYY-MM-DD"));
+
+  /** Opens quick-create in a room at its next free time (phone list). */
+  const bookRoom = (roomId: number) => {
+    const day = moment(selectDate);
+    let start = isToday
+      ? moment.max(currentSlotStart(now), day.clone().hour(7).minute(0))
+      : day.clone().hour(9).minute(0);
+    const dayEnd = day.clone().hour(19).minute(0);
+    const roomEvents = (data || []).filter(
+      (ev) => Number(ev.roomId) === Number(roomId),
+    );
+    const isFree = (s, e) =>
+      !roomEvents.some(
+        (ev) => moment(ev.start).isBefore(e) && moment(ev.end).isAfter(s),
+      );
+    while (start.clone().add(30, "minutes").isSameOrBefore(dayEnd)) {
+      const end1h = start.clone().add(1, "hour");
+      const end30 = start.clone().add(30, "minutes");
+      if (end1h.isSameOrBefore(dayEnd) && isFree(start, end1h)) {
+        return setQuickSlot({
+          start: start.toDate(),
+          end: end1h.toDate(),
+          roomId,
+        });
+      }
+      if (isFree(start, end30)) {
+        return setQuickSlot({
+          start: start.toDate(),
+          end: end30.toDate(),
+          roomId,
+        });
+      }
+      start = end30;
+    }
+    message.info("This room has no free time left on this day.");
+  };
 
   /** A plain click selects one 30-min slot; like Google Calendar, start with
    * 1 hour when the next half hour in that room is free. */
@@ -363,21 +420,11 @@ function MeetingRoomCalendar({
     }
   };
 
-  const onNextButtonClick = () => {
-    const calendarApi = calendarRef.current.getApi();
-    calendarApi.next();
-    setSelectDate(
-      moment(calendarRef?.current?.getApi().getDate()).format("YYYY-MM-DD"),
-    );
-  };
-
-  const onPrevButtonClick = () => {
-    const calendarApi = calendarRef.current.getApi();
-    calendarApi.prev();
-    setSelectDate(
-      moment(calendarRef?.current?.getApi().getDate()).format("YYYY-MM-DD"),
-    );
-  };
+  // Works without the grid too (phone list); the grid follows selectDate.
+  const shiftDay = (days: number) =>
+    setSelectDate(moment(selectDate).add(days, "day").format("YYYY-MM-DD"));
+  const onNextButtonClick = () => shiftDay(1);
+  const onPrevButtonClick = () => shiftDay(-1);
 
   useEffect(() => {
     const selected = moment(selectDate);
@@ -395,8 +442,10 @@ function MeetingRoomCalendar({
   };
 
   const handleEventClick = (clickInfo: any) => {
-    const { id } = clickInfo.event;
-    if (id) router.push(`/booking/make?id=${id}`);
+    const { id, display } = clickInfo.event;
+    // Ignore the "past time" shading (a background event, not a booking).
+    if (!id || display === "background" || !/^\d+$/.test(String(id))) return;
+    router.push(`/booking/make?id=${id}`);
   };
 
   useEffect(() => {
@@ -413,6 +462,52 @@ function MeetingRoomCalendar({
       i.innerHTML = i.firstChild.nodeValue;
     }
   }, [window]);
+
+  // ‹ › buttons to page through rooms when they don't all fit.
+  const gridWrapRef = useRef<HTMLDivElement>(null);
+  const [roomScroll, setRoomScroll] = useState({ left: false, right: false });
+  /** The horizontally scrollable room area (the widest scroller). */
+  const roomScroller = (): HTMLElement | undefined => {
+    const all = Array.from(
+      gridWrapRef.current?.querySelectorAll<HTMLElement>(".fc-scroller") ?? [],
+    );
+    return all
+      .filter((el) => el.scrollWidth > el.clientWidth + 2)
+      .sort(
+        (a, b) =>
+          b.scrollWidth - b.clientWidth - (a.scrollWidth - a.clientWidth),
+      )[0];
+  };
+  useEffect(() => {
+    if (isPhone) return;
+    let el: HTMLElement | null | undefined;
+    const update = () => {
+      if (!el) return;
+      setRoomScroll({
+        left: el.scrollLeft > 2,
+        right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
+      });
+    };
+    // FullCalendar renders asynchronously; wait a frame for its scrollers.
+    const raf = requestAnimationFrame(() => {
+      el = roomScroller();
+      el?.addEventListener("scroll", update, { passive: true });
+      update();
+    });
+    window.addEventListener("resize", update);
+    return () => {
+      cancelAnimationFrame(raf);
+      el?.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPhone, rooms, selectDate]);
+  const scrollRooms = (dir: 1 | -1) => {
+    const el = roomScroller();
+    if (!el) return;
+    const step = Math.max(240, Math.floor(el.clientWidth * 0.8));
+    el.scrollBy({ left: dir * step, behavior: "smooth" });
+  };
 
   const calendarResources = useMemo(
     () =>
@@ -432,20 +527,40 @@ function MeetingRoomCalendar({
     );
 
   return (
-    <div>
-      <Row justify="space-between" className="my-10">
+    <div className="booking-calendar">
+      <Row
+        justify="space-between"
+        align="middle"
+        wrap={false}
+        className={isPhone ? "my-5" : "my-10"}
+      >
         <Col>
           <div
             onClick={onPrevButtonClick}
             className="cursor-pointer flex items-center text-slate-600 gap-5 text-sm"
           >
-            <LeftOutlined style={{ fontSize: 24 }} />
-            Previous Day
+            <LeftOutlined style={{ fontSize: isPhone ? 18 : 24 }} />
+            {!isPhone && "Previous Day"}
           </div>
         </Col>
         <Col>
-          <div className="text-xl font-bold">
-            {moment(selectDate).format("dddd DD MMMM yyyy")}
+          <div className="flex items-center gap-4 justify-center">
+            <div
+              className={isPhone ? "font-bold" : "text-xl font-bold"}
+              style={isPhone ? { fontSize: 16 } : undefined}
+            >
+              {moment(selectDate).format(
+                isPhone ? "ddd D MMM YYYY" : "dddd DD MMMM yyyy",
+              )}
+            </div>
+            <Button
+              size="small"
+              shape="round"
+              disabled={isToday}
+              onClick={goToday}
+            >
+              Today
+            </Button>
           </div>
         </Col>
         <Col>
@@ -453,68 +568,146 @@ function MeetingRoomCalendar({
             onClick={onNextButtonClick}
             className="cursor-pointer flex items-center text-slate-400 gap-5 text-sm"
           >
-            Next Day
-            <RightOutlined style={{ fontSize: 24 }} />
+            {!isPhone && "Next Day"}
+            <RightOutlined style={{ fontSize: isPhone ? 18 : 24 }} />
           </div>
         </Col>
       </Row>
-      <FullCalendar
-        ref={calendarRef}
-        schedulerLicenseKey={FULL_CANLENDAR_LICENSE}
-        plugins={[timeGridPlugin, interactionPlugin, resourceTimeGridPlugin]}
-        eventClick={handleEventClick}
-        headerToolbar={false}
-        initialView="resourceTimeGridDay"
-        themeSystem="standard"
-        resources={calendarResources}
-        editable={false} // per booking: only your own (see `events`)
-        eventOverlap={false}
-        eventAllow={(dropInfo: any) =>
-          !dropInfo.allDay && isBookableDay(dropInfo.start)
-        }
-        eventDragStart={() => setDragging(true)}
-        eventDragStop={() => setDragging(false)}
-        eventResizeStart={() => setDragging(true)}
-        eventResizeStop={() => setDragging(false)}
-        eventDrop={handleEventChange}
-        eventResize={(info: any) =>
-          handleEventChange({ ...info, type: "eventResize" })
-        }
-        selectable
-        selectMirror
-        selectOverlap={false}
-        selectAllow={(selectInfo: any) =>
-          !selectInfo.allDay && isBookableDay(selectInfo.start)
-        }
-        select={handleSelect}
-        dayMaxEvents
-        resourceAreaWidth={10}
-        resourceOrder="order"
-        slotMaxTime={"19:00:01"}
-        slotMinTime={"07:00:00"}
-        weekends
-        allDaySlot={true}
-        allDayText="Multi-day"
-        locale={"en"}
-        events={isSuccess ? events : []}
-        eventTimeFormat={{
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }}
-        slotLabelInterval={{ minutes: 30 }}
-        slotLabelFormat={{
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        }}
-        eventContent={({ event }: any) => (
-          <EventContent event={event} dragging={dragging} />
-        )}
-      />
+      {isPhone ? (
+        <MobileDayList
+          day={selectDate}
+          rooms={rooms}
+          events={isSuccess ? data : []}
+          userId={userInfo?.id}
+          onOpen={(id) => router.push(`/booking/make?id=${id}`)}
+          onBook={bookRoom}
+        />
+      ) : (
+        <div ref={gridWrapRef} style={{ position: "relative" }}>
+          <div
+            // Zero-height sticky strip: the ‹ › buttons ride along with the
+            // sticky room header while the page scrolls.
+            style={{ position: "sticky", top: 0, height: 0, zIndex: 5 }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 96,
+                right: 0,
+                height: 36,
+                pointerEvents: "none",
+              }}
+            >
+              {roomScroll.left && (
+                <button
+                  type="button"
+                  aria-label="Previous rooms"
+                  className="room-scroll-btn"
+                  style={{ left: 4, pointerEvents: "auto" }}
+                  onClick={() => scrollRooms(-1)}
+                >
+                  <LeftOutlined />
+                </button>
+              )}
+              {roomScroll.right && (
+                <button
+                  type="button"
+                  aria-label="More rooms"
+                  className="room-scroll-btn"
+                  style={{ right: 4, pointerEvents: "auto" }}
+                  onClick={() => scrollRooms(1)}
+                >
+                  <RightOutlined />
+                </button>
+              )}
+            </div>
+          </div>
+          <FullCalendar
+            ref={calendarRef}
+            schedulerLicenseKey={FULL_CANLENDAR_LICENSE}
+            plugins={[
+              timeGridPlugin,
+              interactionPlugin,
+              resourceTimeGridPlugin,
+              scrollGridPlugin,
+            ]}
+            eventClick={handleEventClick}
+            headerToolbar={false}
+            initialView="resourceTimeGridDay"
+            themeSystem="standard"
+            resources={calendarResources}
+            editable={false} // per booking: only your own (see `events`)
+            eventOverlap={false}
+            eventAllow={(dropInfo: any, dragged: any) => {
+              if (dropInfo.allDay) return false;
+              // Resizing a running booking keeps its (past) start: only the end
+              // has to be in the future. Moves can't start in the past.
+              const isResize =
+                dragged?.start &&
+                dropInfo.start.getTime() === dragged.start.getTime();
+              return isResize
+                ? dropInfo.end > currentSlotStart(now).toDate()
+                : !isPastSlot(dropInfo.start, now);
+            }}
+            eventDragStart={() => setDragging(true)}
+            eventDragStop={() => setDragging(false)}
+            eventResizeStart={() => setDragging(true)}
+            eventResizeStop={() => setDragging(false)}
+            eventDrop={handleEventChange}
+            eventResize={(info: any) =>
+              handleEventChange({ ...info, type: "eventResize" })
+            }
+            selectable
+            selectMirror
+            selectOverlap={false}
+            selectAllow={(selectInfo: any) =>
+              !selectInfo.allDay && !isPastSlot(selectInfo.start, now)
+            }
+            select={handleSelect}
+            dayMaxEvents
+            resourceAreaWidth={10}
+            resourceOrder="order"
+            slotMaxTime={"19:00:01"}
+            slotMinTime={"07:00:00"}
+            weekends
+            allDaySlot={true}
+            allDayText="Multi-day"
+            locale={"en"}
+            events={isSuccess ? [...events, ...pastShade] : pastShade}
+            nowIndicator
+            dayMinWidth={120}
+            stickyFooterScrollbar
+            // Grow to fit all time slots (no inner vertical scrollbar); the
+            // page scrolls and the room header stays visible while it does.
+            height="auto"
+            stickyHeaderDates
+            eventTimeFormat={{
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: false,
+            }}
+            slotLabelInterval={{ minutes: 30 }}
+            slotLabelFormat={{
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: false,
+            }}
+            eventContent={({ event }: any) =>
+              // The "past time" shading is a background event: no label.
+              event.display === "background" ? (
+                <></>
+              ) : (
+                <EventContent event={event} dragging={dragging} />
+              )
+            }
+          />
+        </div>
+      )}
       <QuickCreateBookingModal
         slot={quickSlot}
         rooms={rooms}
+        events={data}
         onClose={closeQuickCreate}
       />
       <Row className="mt-3">
@@ -529,6 +722,12 @@ function MeetingRoomCalendar({
           style={{ backgroundColor: "#F7AB50" }}
         >
           External
+        </div>
+        <div
+          className="rounded-2xl text-center p-2 font-bold h-8 leading-4 ml-3 px-4 booking-own-legend"
+          style={{ backgroundColor: "#5B97F5" }}
+        >
+          Your booking
         </div>
       </Row>
     </div>

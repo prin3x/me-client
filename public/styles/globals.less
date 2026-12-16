@@ -850,3 +850,88 @@ figure iframe {
 .custom-table-width .anticon anticon-left {
   vertical-align: 0;
 }
+/* ---- Meeting-room booking calendar ---- */
+/* The global `colgroup col { width: 6rem !important }` squeezes every room
+   column to 60px; let FullCalendar size room columns (dayMinWidth) instead. */
+.booking-calendar .fc colgroup col:not(:first-child) {
+  width: auto !important;
+}
+
+/* A global rule paints this container white, which would hide the slots. */
+.booking-calendar .fc .fc-timegrid-now-indicator-container {
+  background-color: transparent;
+}
+.booking-calendar .fc .fc-timegrid-now-indicator-line {
+  border-color: #e53935;
+  border-width: 2px 0 0;
+}
+.booking-calendar .fc .fc-timegrid-now-indicator-arrow {
+  border-color: #e53935;
+  border-bottom-color: transparent;
+  border-top-color: transparent;
+}
+
+/* Time that has already passed today (and whole past days). */
+.booking-calendar .fc .fc-bg-event.fc-past-slots {
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(100, 116, 139, 0.16) 0 6px,
+    rgba(100, 116, 139, 0.08) 6px 12px
+  );
+  opacity: 1;
+}
+
+/* Your own bookings: darker left edge + subtle ring. */
+.booking-calendar .fc .booking-own,
+.booking-calendar .booking-own-legend {
+  box-shadow:
+    inset 4px 0 0 rgba(15, 23, 42, 0.55),
+    0 0 0 1px rgba(15, 23, 42, 0.25);
+}
+
+/* Wide room columns scroll sideways; the header and multi-day rows follow
+   the grid, so hide their own scrollbars (they covered the room names). */
+.booking-calendar .fc-scrollgrid-section-header .fc-scroller,
+.booking-calendar
+  .fc-scrollgrid-section-body:not(.fc-scrollgrid-section-liquid)
+  .fc-scroller {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.booking-calendar .fc-scrollgrid-section-header .fc-scroller::-webkit-scrollbar,
+.booking-calendar
+  .fc-scrollgrid-section-body:not(.fc-scrollgrid-section-liquid)
+  .fc-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+/* ‹ › buttons to page through rooms. */
+.booking-calendar .room-scroll-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: #fff;
+  color: #1d4ed8;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.booking-calendar .room-scroll-btn:hover {
+  background: #eff6ff;
+}
+
+/* Blue room header (the original rule only matched the fixed-height grid). */
+.booking-calendar .fc-scrollgrid tr th {
+  background-color: @primary-color !important;
+  color: #fff !important;
+}
+.booking-calendar .fc-scrollgrid-section-sticky > * {
+  background: @primary-color;
+}

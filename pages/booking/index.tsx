@@ -53,7 +53,7 @@ function BookingMeetingRoom(): ReactElement {
   const [bookingInterval, setBookingInterval] = useState(monthInterval);
 
   const roomsQuery = useQuery(["rooms", floor], () =>
-    _getRoomByFloor(floor || "0")
+    _getRoomByFloor(floor || "0"),
   );
   const rooms = roomsQuery.data ?? [];
 
@@ -91,8 +91,16 @@ function BookingMeetingRoom(): ReactElement {
   const bookedDays = React.useMemo(() => {
     const days = new Set<string>();
     if (!meetingEventsQuery.data) return days;
+    // Mark every day a booking covers (multi-day bookings too).
     for (const item of meetingEventsQuery.data) {
-      if (item?.start) days.add(moment(item.start).format("YYYY-MM-DD"));
+      if (!item?.start) continue;
+      const day = moment(item.start).startOf("day");
+      const last = moment(item.end || item.start);
+      for (let i = 0; i < 62 && day.isBefore(last); i++) {
+        days.add(day.format("YYYY-MM-DD"));
+        day.add(1, "day");
+      }
+      days.add(moment(item.start).format("YYYY-MM-DD"));
     }
     return days;
   }, [meetingEventsQuery.data]);
@@ -175,8 +183,8 @@ function BookingMeetingRoom(): ReactElement {
             <Row className="container mx-auto pt-10">
               <Col span={24}>
                 <Row>
-                  <Form form={form} className="flex w-full">
-                    <Col lg={14} md={14}>
+                  <Form form={form} className="flex flex-wrap w-full">
+                    <Col xs={24} md={14}>
                       <Row>
                         <Form.Item name="floor">
                           <Select
@@ -201,7 +209,8 @@ function BookingMeetingRoom(): ReactElement {
                         <Col className="flex flex-col items-end">
                           <Form.Item name="room" initialValue={undefined}>
                             <Select
-                              style={{ width: 350, marginLeft: 20 }}
+                              style={{ width: 350, maxWidth: "calc(100vw - 48px)" }}
+                              className="md:ml-5"
                               placeholder="Room"
                               onChange={onSelectRoomId}
                             >
@@ -231,7 +240,7 @@ function BookingMeetingRoom(): ReactElement {
                         </Col>
                       </Row>
                     </Col>
-                    <Col md={10} className="-mt-20">
+                    <Col xs={24} md={10} className="mt-6 md:-mt-20">
                       <Form.Item>
                         <Calendar
                           className="meeting-room-calendar"
@@ -250,7 +259,7 @@ function BookingMeetingRoom(): ReactElement {
             </Row>
           </Col>
         </Row>
-        <Row className="container mx-auto -mt-20">
+        <Row className="container mx-auto mt-6 md:-mt-20">
           <Col span={24}>
             <Row justify="start">
               <Link href={`/booking/make?date=${selectDate}`} passHref>

@@ -4,13 +4,12 @@ import { useRouter } from "next/router";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "react-query";
 import { _getAllFloors } from "../../services/floor/floor.service";
+import { disabledTimeFor, isPastSlot } from "./booking-utils";
 import { EMakeStatus } from "../../services/meetingRoom/meeting-room.model";
 import {
   _checkBookingAvailability,
   _getRoomByFloor,
 } from "../../services/meetingRoom/meeting-room.service";
-
-const DISABLED_HOURS = [0, 1, 2, 3, 4, 5, 6, 20, 21, 22, 23];
 
 type Props = {
   submitRoomBooking: () => void;
@@ -55,7 +54,8 @@ function MakeBookingForm({
     return isNaN(diff) ? 0 : diff;
   }
 
-  const disabledTime = () => ({ disabledHours: () => DISABLED_HOURS });
+  // Out-of-hours times always; on today, also the half hours already gone.
+  const disabledTime = (current) => disabledTimeFor(current);
 
   // Start value when its picker opened, to keep the booking's length.
   const startBeforeEdit = useRef<any>(null);
@@ -174,7 +174,19 @@ function MakeBookingForm({
             className="font-bold strict-error-form-item"
             name="start"
             label="Start"
-            rules={[{ required: true, message: "Please choose a start" }]}
+            rules={[
+              { required: true, message: "Please choose a start" },
+              () => ({
+                validator(_, value) {
+                  // Only new bookings: editing a running booking keeps its start.
+                  return makeStatus === EMakeStatus.MAKE &&
+                    value &&
+                    isPastSlot(value)
+                    ? Promise.reject(new Error("That time has already passed"))
+                    : Promise.resolve();
+                },
+              }),
+            ]}
           >
             <DatePicker
               showTime={{
