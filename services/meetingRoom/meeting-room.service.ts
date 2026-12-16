@@ -28,8 +28,13 @@ export async function _getAllRoomsById(_id) {
   return axios.get(`/rooms/${_id}`).then((res) => res.data);
 }
 
-export async function _getRoomByFloor(floor: string) {
-  return axios.get(`/rooms/floor/${floor}`).then((res) => res.data);
+/** Rooms on a floor ("0" = all floors). enabledOnly hides disabled rooms. */
+export async function _getRoomByFloor(
+  floor: string,
+  opts: { enabledOnly?: boolean } = {},
+) {
+  const query = opts.enabledOnly ? "?enabledOnly=true" : "";
+  return axios.get(`/rooms/floor/${floor}${query}`).then((res) => res.data);
 }
 
 export async function _updateMeetingEvent(id, _createEventInfo: ICreateMeeting) {

@@ -3,7 +3,7 @@ import {
   CaretRightOutlined,
   PlusOutlined,
 } from "@ant-design/icons";
-import { Badge, Button, Calendar, Col, Form, Row, Select } from "antd";
+import { Badge, Button, Calendar, Col, Form, Radio, Row, Select } from "antd";
 import moment from "moment";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -11,6 +11,7 @@ import { useRouter } from "next/router";
 import React, { ReactElement, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "react-query";
 import BookingMeetingHero from "../../components/booking/BookingMeetingHero";
+import CalendarLoading from "../../components/booking/CalendarLoading";
 import LayoutHOC from "../../layout/LayoutHOC";
 import { ListQueryCalendarDTO } from "../../services/calendar/calendar.model";
 import { _getAllFloors } from "../../services/floor/floor.service";
@@ -18,11 +19,23 @@ import {
   _getAllBookingEvents,
   _getRoomByFloor,
 } from "../../services/meetingRoom/meeting-room.service";
+import {
+  floorLabel,
+  groupRoomsByFloor,
+  sortFloors,
+  sortRoomsByFloor,
+} from "../../components/booking/booking-utils";
+
+import { IRoom } from "../../services/meetingRoom/meeting-room.model";
+
+const FLOOR_STORAGE_KEY = "booking-floor";
 
 const MeetingRoomCalendar = dynamic(
   () => import("../../components/booking/MeetingRoomCalendar"),
   {
     ssr: false,
+    // Shown while the calendar's code downloads.
+    loading: () => <CalendarLoading />,
   },
 );
 
@@ -52,10 +65,47 @@ function BookingMeetingRoom(): ReactElement {
   const [selectedRoomId, setSelectedRoomId] = useState<number>(0);
   const [bookingInterval, setBookingInterval] = useState(monthInterval);
 
-  const roomsQuery = useQuery(["rooms", floor], () =>
-    _getRoomByFloor(floor || "0"),
+  // Bookable (enabled) rooms on every floor: drives the floor tabs.
+  const allRoomsQuery = useQuery<IRoom[]>(["rooms", "0", "enabled"], () =>
+    _getRoomByFloor("0", { enabledOnly: true }),
   );
-  const rooms = roomsQuery.data ?? [];
+  const allRooms = React.useMemo(
+    () => sortRoomsByFloor(allRoomsQuery.data ?? []),
+    [allRoomsQuery.data],
+  );
+  const floorTabs = React.useMemo(
+    () =>
+      sortFloors(
+        Array.from(new Set(allRooms.map((r) => String(r.floor ?? "")))),
+      ).map((f) => ({
+        floor: f,
+        count: allRooms.filter((r) => String(r.floor ?? "") === f).length,
+      })),
+    [allRooms],
+  );
+  const rooms = React.useMemo(
+    () =>
+      floor === "0"
+        ? allRooms
+        : allRooms.filter((r) => String(r.floor ?? "") === floor),
+    [allRooms, floor],
+  );
+
+  // Remember the last floor picked (per browser).
+  useEffect(() => {
+    const saved = window.localStorage.getItem(FLOOR_STORAGE_KEY);
+    if (saved) setFloor(saved);
+  }, []);
+  useEffect(() => {
+    // Fall back to all floors if the saved floor no longer has rooms.
+    if (
+      floor !== "0" &&
+      allRoomsQuery.isSuccess &&
+      !floorTabs.some((t) => t.floor === floor)
+    ) {
+      setFloor("0");
+    }
+  }, [floor, floorTabs, allRoomsQuery.isSuccess]);
 
   const queryClient = useQueryClient();
   const meetingEventsQuery = useQuery(
@@ -83,9 +133,11 @@ function BookingMeetingRoom(): ReactElement {
     setSelectDate(date.format("YYYY-MM-DD"));
   }
 
-  const selectFloor = (_floor) => {
+  const selectFloor = (_floor: string) => {
     setFloor(_floor);
+    window.localStorage.setItem(FLOOR_STORAGE_KEY, _floor);
     form.setFieldsValue({ room: undefined });
+    setSelectedRoomId(0);
   };
 
   const bookedDays = React.useMemo(() => {
@@ -185,51 +237,69 @@ function BookingMeetingRoom(): ReactElement {
                 <Row>
                   <Form form={form} className="flex flex-wrap w-full">
                     <Col xs={24} md={14}>
-                      <Row>
-                        <Form.Item name="floor">
-                          <Select
-                            style={{ width: 150 }}
-                            size="large"
-                            placeholder="Floor"
-                            onChange={selectFloor}
+                      {floorTabs.length > 1 && (
+                        <div className="booking-floor-tabs mb-4">
+                          <Radio.Group
+                            value={floor}
+                            onChange={(e) => selectFloor(e.target.value)}
+                            buttonStyle="solid"
                           >
-                            {floorMetaData.isSuccess &&
-                            floorMetaData.data.length > 0
-                              ? floorMetaData.data.map((floor) => (
-                                  <Select.Option
-                                    key={floor.floor}
-                                    value={floor.floor}
-                                  >
-                                    {floor.floor}
-                                  </Select.Option>
-                                ))
-                              : null}
-                          </Select>
-                        </Form.Item>
-                        <Col className="flex flex-col items-end">
-                          <Form.Item name="room" initialValue={undefined}>
+                            <Radio.Button value="0">
+                              All floors{" "}
+                              <span className="booking-floor-count">
+                                {allRooms.length}
+                              </span>
+                            </Radio.Button>
+                            {floorTabs.map((t) => (
+                              <Radio.Button key={t.floor} value={t.floor}>
+                                {floorLabel(t.floor)}{" "}
+                                <span className="booking-floor-count">
+                                  {t.count}
+                                </span>
+                              </Radio.Button>
+                            ))}
+                          </Radio.Group>
+                        </div>
+                      )}
+                      <Row align="middle" gutter={[12, 12]}>
+                        <Col>
+                          <Form.Item
+                            name="room"
+                            initialValue={undefined}
+                            noStyle
+                          >
                             <Select
-                              style={{ width: 350, maxWidth: "calc(100vw - 48px)" }}
-                              className="md:ml-5"
-                              placeholder="Room"
+                              style={{
+                                width: 350,
+                                maxWidth: "calc(100vw - 48px)",
+                              }}
+                              size="large"
+                              placeholder="Find a room"
+                              showSearch
+                              optionFilterProp="label"
                               onChange={onSelectRoomId}
-                            >
-                              {rooms.length > 0
-                                ? rooms.map((room) => (
-                                    <Select.Option
-                                      key={room.id}
-                                      value={room.id}
-                                    >
-                                      {room.name}
-                                    </Select.Option>
-                                  ))
-                                : null}
-                            </Select>
+                              options={
+                                floor === "0" && floorTabs.length > 1
+                                  ? groupRoomsByFloor(rooms).map((g) => ({
+                                      label: floorLabel(g.floor),
+                                      options: g.rooms.map((room) => ({
+                                        value: room.id,
+                                        label: room.name,
+                                      })),
+                                    }))
+                                  : rooms.map((room) => ({
+                                      value: room.id,
+                                      label: room.name,
+                                    }))
+                              }
+                            />
                           </Form.Item>
+                        </Col>
+                        <Col>
                           <Button
                             size="large"
                             disabled={!selectedRoomId}
-                            className="rounded-full ml-5"
+                            className="rounded-full"
                             style={{ borderRadius: "20px" }}
                             onClick={() =>
                               router.push(`/booking/${selectedRoomId}`)
@@ -279,6 +349,7 @@ function BookingMeetingRoom(): ReactElement {
           </Col>
           <Col span={24} className="mt-20">
             <MeetingRoomCalendar
+              roomsLoading={allRoomsQuery.isLoading}
               setBookingInterval={setBookingInterval}
               rooms={rooms || []}
               selectDate={selectDate}

@@ -987,3 +987,178 @@ figure iframe {
     rgba(100, 116, 139, 0.08) 6px 12px
   );
 }
+
+/* Drag to pan: hand cursor on the room header, or anywhere while Space is
+   held; "grabbing" while panning. */
+.booking-calendar .fc-scrollgrid-section-header {
+  cursor: grab;
+}
+.booking-calendar.pan-ready .fc,
+.booking-calendar.pan-ready .fc * {
+  cursor: grab !important;
+}
+.booking-calendar.pan-panning,
+.booking-calendar.pan-panning * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+.booking-calendar .booking-kbd {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid #cbd5e1;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: #f8fafc;
+  font-size: 12px;
+  line-height: 18px;
+  font-family: inherit;
+}
+
+/* ---- Floors ---- */
+/* Floor tabs above the calendar: pill buttons with a room count. */
+.booking-floor-tabs .ant-radio-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.booking-floor-tabs .ant-radio-button-wrapper {
+  border-radius: 999px !important;
+  border-left-width: 1px !important;
+  height: 38px;
+  line-height: 36px;
+  padding: 0 16px;
+  font-size: 15px;
+}
+.booking-floor-tabs .ant-radio-button-wrapper::before {
+  display: none !important;
+}
+.booking-floor-tabs .booking-floor-count {
+  display: inline-block;
+  min-width: 22px;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.08);
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+}
+.booking-floor-tabs .ant-radio-button-wrapper-checked .booking-floor-count {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* Room header: floor tag (when several floors), name, capacity. */
+.booking-calendar .booking-room-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+  padding: 4px 2px;
+  max-width: 100%;
+}
+.booking-calendar .booking-room-floor {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  padding: 0 6px;
+  margin-bottom: 2px;
+}
+.booking-calendar .booking-room-name {
+  font-size: 14px;
+  font-weight: 700;
+  max-width: 112px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.booking-calendar .booking-room-cap {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+/* The "Time" heading belongs only on the header's axis cell; it was also
+   being added to the multi-day row ("Time Multi-day"). */
+.booking-calendar td.fc-timegrid-axis .fc-timegrid-axis-frame::before {
+  content: none;
+}
+.booking-calendar .booking-multiday-label {
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: center;
+  color: #475569;
+  padding: 4px 2px;
+  white-space: normal;
+}
+
+/* No multi-day bookings on this day: hide that row and its divider. The
+   multi-day row is the first row of the grid's <tbody> (the time grid comes
+   after the divider, so it is never matched). */
+.booking-calendar.no-multiday
+  .fc-scrollgrid
+  > tbody
+  > .fc-scrollgrid-section-body:first-child,
+.booking-calendar.no-multiday .fc-timegrid-divider {
+  display: none;
+}
+
+/* ---- Loading states ---- */
+.booking-calendar-loading {
+  position: relative;
+  margin-top: 2.5rem;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.booking-calendar-loading-head {
+  height: 46px;
+  background: @primary-color;
+  opacity: 0.85;
+}
+.booking-calendar-loading-row {
+  height: 52px;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 37%, #f1f5f9 63%);
+  background-size: 400% 100%;
+  animation: booking-shimmer 1.4s ease infinite;
+  border-bottom: 1px solid #fff;
+}
+.booking-calendar-loading-center {
+  position: absolute;
+  inset: 46px 0 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 15px;
+  color: #475569;
+}
+@keyframes booking-shimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0 50%;
+  }
+}
+/* Small "Updating…" pill while fresh data loads in the background. */
+.booking-calendar .booking-refreshing {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(15, 23, 42, 0.25);
+  font-size: 13px;
+  color: #334155;
+  pointer-events: none;
+}
+.booking-calendar .booking-calendar-loading {
+  margin-top: 0;
+}

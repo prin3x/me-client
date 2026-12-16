@@ -34,7 +34,14 @@ import QuickCreateBookingModal, {
   QuickCreateSlot,
 } from "./QuickCreateBookingModal";
 import MobileDayList from "./MobileDayList";
-import { apiErrorMessage, currentSlotStart, isPastSlot } from "./booking-utils";
+import CalendarLoading from "./CalendarLoading";
+import {
+  apiErrorMessage,
+  currentSlotStart,
+  floorLabel,
+  isPastSlot,
+  sortFloors,
+} from "./booking-utils";
 
 // import "moment/locale/th"; // without this line it didn't work
 // moment.locale("th");
@@ -78,7 +85,10 @@ const clampLines = (lines: number): React.CSSProperties => ({
 /** Rich hover card: full title, time, room, organiser, type and a hint. */
 function EventTooltip({ event, live }: { event: any; live: string }) {
   const { timeRange, byLine, type } = event.extendedProps || {};
-  const room = event.getResources?.()[0]?.title;
+  const resource = event.getResources?.()[0];
+  const room = resource
+    ? `${resource.title} · ${floorLabel(resource.extendedProps?.floor)}`
+    : undefined;
   const hint = event.allDay
     ? "Click to view"
     : event.startEditable || event.durationEditable
@@ -200,7 +210,8 @@ function MeetingRoomCalendar({
   meetingEventsQuery,
   setSelectDate,
   setBookingInterval,
-}): ReactElement {
+  roomsLoading = false,
+}: any): ReactElement {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { userInfo } = useContext(UserContext);
@@ -215,7 +226,19 @@ function MeetingRoomCalendar({
     const timer = setInterval(() => setNow(moment()), 60_000);
     return () => clearInterval(timer);
   }, []);
-  const { data, isLoading, isSuccess } = meetingEventsQuery;
+  const { data, isLoading, isSuccess, isFetching } = meetingEventsQuery;
+  // First load (no rooms or bookings yet): placeholder instead of an empty
+  // grid. Later background refreshes: a small "Updating…" pill after 300ms.
+  const showSkeleton = roomsLoading || (isLoading && !data);
+  const [showRefreshing, setShowRefreshing] = useState(false);
+  useEffect(() => {
+    if (!isFetching || showSkeleton) {
+      setShowRefreshing(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowRefreshing(true), 300);
+    return () => clearTimeout(timer);
+  }, [isFetching, showSkeleton]);
   const events = useMemo(() => {
     if (!data) return [];
     return data.map((event) => {
@@ -265,6 +288,18 @@ function MeetingRoomCalendar({
   }, [data, userInfo?.id, now.format("YYYY-MM-DD HH:mm")]);
 
   // Grey out time that has already passed on the day being viewed.
+  // Show the multi-day row only on days that have a multi-day booking.
+  const hasMultiDayToday = useMemo(() => {
+    const dayStart = moment(selectDate).startOf("day");
+    const dayEnd = dayStart.clone().add(1, "day");
+    return (data || []).some(
+      (ev) =>
+        !moment(ev.start).isSame(ev.end, "day") &&
+        moment(ev.start).isBefore(dayEnd) &&
+        moment(ev.end).isAfter(dayStart),
+    );
+  }, [data, selectDate]);
+
   const pastShade = useMemo(() => {
     const dayStart = moment(selectDate).startOf("day");
     const dayEnd = dayStart.clone().add(1, "day");
@@ -461,20 +496,10 @@ function MeetingRoomCalendar({
     getToSelectDay(selectDate);
   }, [selectDate]);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const els = (window as any).document.querySelectorAll(
-      ".fc-col-header-cell-cushion",
-    );
-
-    for (let i of els) {
-      i.innerHTML = i.firstChild.nodeValue;
-    }
-  }, [window]);
-
   // ‹ › buttons to page through rooms when they don't all fit.
   const gridWrapRef = useRef<HTMLDivElement>(null);
   const [roomScroll, setRoomScroll] = useState({ left: false, right: false });
+  const [headerHeight, setHeaderHeight] = useState(36);
   /** The horizontally scrollable room area (the widest scroller). */
   const roomScroller = (): HTMLElement | undefined => {
     const all = Array.from(
@@ -488,29 +513,46 @@ function MeetingRoomCalendar({
       )[0];
   };
   useEffect(() => {
-    if (isPhone) return;
-    let el: HTMLElement | null | undefined;
+    const wrap = gridWrapRef.current;
+    if (isPhone || !wrap) return;
+    let el: HTMLElement | undefined;
+    let frame = 0;
     const update = () => {
-      if (!el) return;
-      setRoomScroll({
-        left: el.scrollLeft > 2,
-        right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
-      });
+      frame = 0;
+      const header = wrap.querySelector<HTMLElement>(
+        ".fc-scrollgrid-section-header",
+      );
+      if (header?.offsetHeight) setHeaderHeight(header.offsetHeight);
+      // Re-find the scroll area each time: FullCalendar may replace it, and
+      // there is none when every room fits (then hide both buttons).
+      const next = roomScroller();
+      if (next !== el) {
+        el?.removeEventListener("scroll", schedule);
+        next?.addEventListener("scroll", schedule, { passive: true });
+        el = next;
+      }
+      const left = !!el && el.scrollLeft > 2;
+      const right = !!el && el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+      setRoomScroll((prev) =>
+        prev.left === left && prev.right === right ? prev : { left, right },
+      );
     };
-    // FullCalendar renders asynchronously; wait a frame for its scrollers.
-    const raf = requestAnimationFrame(() => {
-      el = roomScroller();
-      el?.addEventListener("scroll", update, { passive: true });
-      update();
-    });
-    window.addEventListener("resize", update);
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    // Recheck whenever the calendar re-renders (floor switch, new day…).
+    const observer = new MutationObserver(schedule);
+    observer.observe(wrap, { childList: true, subtree: true });
+    window.addEventListener("resize", schedule);
+    schedule();
     return () => {
-      cancelAnimationFrame(raf);
-      el?.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      el?.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPhone, rooms, selectDate]);
+  }, [isPhone]);
   const scrollRooms = (dir: 1 | -1) => {
     const el = roomScroller();
     if (!el) return;
@@ -518,25 +560,148 @@ function MeetingRoomCalendar({
     el.scrollBy({ left: dir * step, behavior: "smooth" });
   };
 
-  const calendarResources = useMemo(
+  // Drag to pan ("hand tool"): drag the room-name header sideways, or hold
+  // Space and drag anywhere on the calendar (sideways + up/down). Plain
+  // drags on the grid still create/move bookings.
+  const [panMode, setPanMode] = useState<"" | "ready" | "panning">("");
+  useEffect(() => {
+    const wrap = gridWrapRef.current;
+    if (isPhone || !wrap) return;
+    let hovering = false;
+    let spaceDown = false;
+    let pan: null | {
+      x: number;
+      y: number;
+      left: number;
+      top: number;
+      vertical: boolean;
+      el: HTMLElement;
+    } = null;
+
+    const isTyping = (t: EventTarget | null) =>
+      t instanceof HTMLElement &&
+      (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+    const onDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      const target = e.target as HTMLElement;
+      const onHeader = !!target.closest(".fc-scrollgrid-section-header");
+      if (!spaceDown && !onHeader) return; // let FullCalendar handle it
+      if (target.closest(".room-scroll-btn")) return;
+      const el = roomScroller();
+      if (!el && !spaceDown) return;
+      e.preventDefault();
+      e.stopPropagation(); // don't start a selection / booking drag
+      pan = {
+        x: e.clientX,
+        y: e.clientY,
+        left: el?.scrollLeft ?? 0,
+        top: window.scrollY,
+        vertical: spaceDown,
+        el: el as HTMLElement,
+      };
+      setPanMode("panning");
+    };
+    const onMove = (e: MouseEvent) => {
+      if (!pan) return;
+      if (pan.el) pan.el.scrollLeft = pan.left - (e.clientX - pan.x);
+      if (pan.vertical)
+        window.scrollTo(window.scrollX, pan.top - (e.clientY - pan.y));
+    };
+    const onUp = () => {
+      if (!pan) return;
+      pan = null;
+      setPanMode(spaceDown && hovering ? "ready" : "");
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || !hovering || isTyping(e.target)) return;
+      e.preventDefault(); // don't scroll the page while over the calendar
+      if (!spaceDown) {
+        spaceDown = true;
+        if (!pan) setPanMode("ready");
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== "Space") return;
+      spaceDown = false;
+      if (!pan) setPanMode("");
+    };
+    const onEnter = () => (hovering = true);
+    const onLeave = () => {
+      hovering = false;
+      if (!pan) setPanMode("");
+    };
+
+    wrap.addEventListener("mousedown", onDown, true); // capture: before FC
+    wrap.addEventListener("mouseenter", onEnter);
+    wrap.addEventListener("mouseleave", onLeave);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      wrap.removeEventListener("mousedown", onDown, true);
+      wrap.removeEventListener("mouseenter", onEnter);
+      wrap.removeEventListener("mouseleave", onLeave);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPhone]);
+
+  // Several floors on screen: tag each room with its floor, order rooms by
+  // floor and draw a divider where a new floor starts.
+  const floorsShown = useMemo(
     () =>
-      rooms.map((_room) => ({
+      sortFloors(
+        Array.from(new Set<string>(rooms.map((r) => String(r.floor ?? "")))),
+      ),
+    [rooms],
+  );
+  const multiFloor = floorsShown.length > 1;
+  const calendarResources = useMemo(() => {
+    let prevFloor: string | null = null;
+    return rooms.map((_room) => {
+      const floor = String(_room.floor ?? "");
+      const floorStart = prevFloor !== null && floor !== prevFloor;
+      prevFloor = floor;
+      return {
         id: String(_room.id),
         title: `${_room.name} (${_room.capacity} คน)`,
         order: _room.order,
-      })),
-    [rooms],
+        floor,
+        floorRank: floorsShown.indexOf(floor),
+        floorStart,
+        name: _room.name,
+        capacity: _room.capacity,
+      };
+    });
+  }, [rooms, floorsShown]);
+  // Column dividers between floors (header, multi-day row and time grid).
+  const floorDividerCss = useMemo(
+    () =>
+      multiFloor
+        ? calendarResources
+            .filter((r) => r.floorStart && /^\d+$/.test(r.id))
+            .map(
+              (r) =>
+                // One look everywhere: a 3px line just inside the column's left
+                // edge (header cell, multi-day cell frame, time-grid column).
+                `.booking-calendar .fc th.fc-col-header-cell[data-resource-id="${r.id}"]{background-image:linear-gradient(90deg,#1e3a8a 0,#1e3a8a 3px,transparent 3px) !important}` +
+                `.booking-calendar .fc td.fc-daygrid-day[data-resource-id="${r.id}"] .fc-daygrid-day-frame{box-shadow:inset 3px 0 0 #1e3a8a}` +
+                `.booking-calendar .fc td.fc-timegrid-col[data-resource-id="${r.id}"] .fc-timegrid-col-frame::after{content:"";position:absolute;top:0;bottom:0;left:0;width:3px;background:#1e3a8a;z-index:2;pointer-events:none}`,
+            )
+            .join("\n")
+        : "",
+    [calendarResources, multiFloor],
   );
 
-  if (isLoading && !window)
-    return (
-      <div className="h-screen w-screen flex justify-center items-center">
-        <Spin indicator={<LoadingOutlined style={{ fontSize: 36 }} spin />} />
-      </div>
-    );
-
   return (
-    <div className="booking-calendar">
+    <div
+      className={`booking-calendar${panMode ? ` pan-${panMode}` : ""}${hasMultiDayToday ? "" : " no-multiday"}`}
+    >
       <Row
         justify="space-between"
         align="middle"
@@ -582,7 +747,9 @@ function MeetingRoomCalendar({
           </div>
         </Col>
       </Row>
-      {isPhone ? (
+      {isPhone && showSkeleton ? (
+        <CalendarLoading />
+      ) : isPhone ? (
         <MobileDayList
           day={selectDate}
           rooms={rooms}
@@ -593,6 +760,24 @@ function MeetingRoomCalendar({
         />
       ) : (
         <div ref={gridWrapRef} style={{ position: "relative" }}>
+          {floorDividerCss && <style>{floorDividerCss}</style>}
+          {showSkeleton && (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                zIndex: 10,
+                background: "#fff",
+              }}
+            >
+              <CalendarLoading />
+            </div>
+          )}
+          {showRefreshing && (
+            <div className="booking-refreshing" role="status">
+              <Spin size="small" /> Updating…
+            </div>
+          )}
           <div
             // Zero-height sticky strip: the ‹ › buttons ride along with the
             // sticky room header while the page scrolls.
@@ -604,7 +789,7 @@ function MeetingRoomCalendar({
                 top: 0,
                 left: 96,
                 right: 0,
-                height: 36,
+                height: headerHeight,
                 pointerEvents: "none",
               }}
             >
@@ -676,12 +861,37 @@ function MeetingRoomCalendar({
             select={handleSelect}
             dayMaxEvents
             resourceAreaWidth={10}
-            resourceOrder="order"
+            resourceOrder="floorRank,order"
+            resourceLabelContent={({ resource }: any) => {
+              const p = resource.extendedProps || {};
+              return (
+                <div
+                  className="booking-room-head"
+                  title={`${p.name} · ${floorLabel(p.floor)}`}
+                >
+                  {multiFloor && (
+                    <span className="booking-room-floor">
+                      {floorLabel(p.floor)}
+                    </span>
+                  )}
+                  <span className="booking-room-name">{p.name}</span>
+                  <span className="booking-room-cap">{p.capacity} คน</span>
+                </div>
+              );
+            }}
             slotMaxTime={"19:00:01"}
             slotMinTime={"07:00:00"}
             weekends
-            allDaySlot={true}
-            allDayText="Multi-day"
+            // Always rendered (toggling it live crashes FullCalendar's
+            // scroll grid); hidden with CSS on days without multi-day bookings.
+            allDaySlot
+            allDayContent={() => (
+              <div className="booking-multiday-label">
+                Multi-day
+                <br />
+                bookings
+              </div>
+            )}
             locale={"en"}
             events={isSuccess ? [...events, ...pastShade] : pastShade}
             nowIndicator
@@ -752,6 +962,17 @@ function MeetingRoomCalendar({
           <div className="booking-legend-item">
             <div className="booking-legend-swatch fc-past-slots-swatch" />
             <span>Time that has passed</span>
+          </div>
+        )}
+        {!isPhone && (roomScroll.left || roomScroll.right) && (
+          <div className="booking-legend-item">
+            <span aria-hidden style={{ fontSize: 18 }}>
+              ✋
+            </span>
+            <span>
+              <b>More rooms →</b> drag the room names, or hold{" "}
+              <kbd className="booking-kbd">Space</kbd> and drag the calendar.
+            </span>
           </div>
         )}
       </div>

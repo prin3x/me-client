@@ -24,6 +24,8 @@ import {
   apiErrorMessage,
   busyRoomIds,
   disabledTimeFor,
+  floorLabel,
+  groupRoomsByFloor,
   isPastSlot,
 } from "./booking-utils";
 
@@ -89,6 +91,7 @@ function QuickCreateBookingModal({ slot, rooms, events, onClose }: Props) {
     [events, validRange, start?.valueOf(), end?.valueOf()],
   );
   const freeRooms = rooms.filter((r) => !busy.has(Number(r.id)));
+  const multiFloor = new Set(rooms.map((r) => String(r.floor ?? ""))).size > 1;
 
   // Live check against the server for the selected room + time.
   useEffect(() => {
@@ -250,15 +253,24 @@ function QuickCreateBookingModal({ slot, rooms, events, onClose }: Props) {
             showSearch
             optionFilterProp="label"
             placeholder="Select room"
-            options={rooms.map((room) => {
-              const isBusy = busy.has(Number(room.id));
-              const name = `${room.name}${room.capacity ? ` (${room.capacity} คน)` : ""}`;
-              return {
-                value: room.id,
-                label: isBusy ? `${name} · Busy` : name,
-                disabled: isBusy && room.id !== values.roomId,
+            options={(() => {
+              const option = (room) => {
+                const isBusy = busy.has(Number(room.id));
+                const name = `${room.name}${room.capacity ? ` (${room.capacity} คน)` : ""}`;
+                return {
+                  value: room.id,
+                  label: isBusy ? `${name} · Busy` : name,
+                  disabled: isBusy && room.id !== values.roomId,
+                };
               };
-            })}
+              // Several floors: group the list under floor headings.
+              return multiFloor
+                ? groupRoomsByFloor(rooms).map((g) => ({
+                    label: floorLabel(g.floor),
+                    options: g.rooms.map(option),
+                  }))
+                : rooms.map(option);
+            })()}
           />
         </Form.Item>
         {validRange && (
@@ -287,6 +299,11 @@ function QuickCreateBookingModal({ slot, rooms, events, onClose }: Props) {
                       setValues((v) => ({ ...v, roomId: room.id }));
                     }}
                   >
+                    {multiFloor && (
+                      <span style={{ opacity: 0.6 }}>
+                        {floorLabel(room.floor)} ·{" "}
+                      </span>
+                    )}
                     {room.name}
                     {room.capacity ? ` · ${room.capacity}` : ""}
                   </Tag>

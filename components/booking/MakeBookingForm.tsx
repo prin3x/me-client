@@ -37,9 +37,14 @@ function MakeBookingForm({
   const [hourDiff, setHourDiff] = useState(0);
   const [floor, setFloor] = useState<string>("0");
   const [slotConflict, setSlotConflict] = useState<any>(null);
-  const roomsQuery = useQuery(["rooms", floor], () => _getRoomByFloor(floor), {
-    enabled: floor !== "0",
-  });
+  // New bookings: only rooms that are open for booking. Viewing/editing an
+  // existing booking keeps its room listed even if it was disabled since.
+  const enabledOnly = makeStatus === EMakeStatus.MAKE;
+  const roomsQuery = useQuery(
+    ["rooms", floor, enabledOnly ? "enabled" : "all"],
+    () => _getRoomByFloor(floor, { enabledOnly }),
+    { enabled: floor !== "0" },
+  );
   const rooms = roomsQuery.data ?? [];
 
   function defaultDisabledDate(current) {

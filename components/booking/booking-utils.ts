@@ -62,3 +62,49 @@ export function apiErrorMessage(e: any, fallback: string): string {
     ? "That room is already booked at that time. Please choose another room or time."
     : String(text);
 }
+
+/* ---- Floors ---- */
+
+const naturalCompare = (a: string, b: string) =>
+  String(a ?? "").localeCompare(String(b ?? ""), undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+
+/** "2" → "Floor 2"; non-numeric names (e.g. "Rooftop") are shown as-is. */
+export function floorLabel(floor?: string | number | null): string {
+  const f = String(floor ?? "").trim();
+  if (!f) return "No floor";
+  return /^\d+$/.test(f) ? `Floor ${f}` : f;
+}
+
+/** Floor names sorted naturally (2 before 10). */
+export function sortFloors<T extends string>(floors: T[]): T[] {
+  return [...floors].sort(naturalCompare);
+}
+
+/** Rooms ordered by floor, then the admin's order, then id. */
+export function sortRoomsByFloor<T extends { floor?: any; order?: number; id: number }>(
+  rooms: T[],
+): T[] {
+  return [...rooms].sort(
+    (a, b) =>
+      naturalCompare(a.floor, b.floor) ||
+      (a.order ?? 0) - (b.order ?? 0) ||
+      a.id - b.id,
+  );
+}
+
+/** Groups already-sorted rooms by floor, keeping order. */
+export function groupRoomsByFloor<T extends { floor?: any }>(
+  rooms: T[],
+): { floor: string; rooms: T[] }[] {
+  const groups: { floor: string; rooms: T[] }[] = [];
+  for (const room of rooms) {
+    const floor = String(room.floor ?? "");
+    const last = groups[groups.length - 1];
+    if (last && last.floor === floor) last.rooms.push(room);
+    else groups.push({ floor, rooms: [room] });
+  }
+  return groups;
+}
