@@ -30,6 +30,85 @@ const themeValues = {
   secondary: "#F7AB50",
 };
 
+/** Treat empty values and the literal strings "undefined"/"null" as missing. */
+function cleanText(value?: string | null): string {
+  const text = (value ?? "").trim();
+  return text === "undefined" || text === "null" ? "" : text;
+}
+
+/** Compact multi-day label: "17–19 Dec", "30 Dec – 2 Jan", "30 Dec 26 – 2 Jan 27". */
+function shortDayRange(start: string, end: string): string {
+  const s = moment(start);
+  const e = moment(end);
+  if (s.isSame(e, "month")) return `${s.format("D")}–${e.format("D MMM")}`;
+  if (s.isSame(e, "year")) return `${s.format("D MMM")} – ${e.format("D MMM")}`;
+  return `${s.format("D MMM YY")} – ${e.format("D MMM YY")}`;
+}
+
+const clampLines = (lines: number): React.CSSProperties => ({
+  display: "-webkit-box",
+  WebkitLineClamp: lines,
+  WebkitBoxOrient: "vertical",
+  overflow: "hidden",
+  wordBreak: "break-word",
+});
+
+/**
+ * Event box content. Room columns are narrow (~56px) and 30 min is ~26px
+ * tall, so show only what fits for the booking's length; the full details
+ * are always available on hover.
+ */
+function EventContent({ event }: { event: any }) {
+  const { timeRange, byLine, shortRange } = event.extendedProps || {};
+  const tooltip = [event.title, timeRange, byLine].filter(Boolean).join("\n");
+
+  if (event.allDay) {
+    return (
+      <div title={tooltip} style={{ padding: "1px 3px", lineHeight: 1.25 }}>
+        <div style={{ ...clampLines(1), fontWeight: "bold", fontSize: 12 }}>
+          {event.title}
+        </div>
+        {shortRange && (
+          <div style={{ ...clampLines(1), fontSize: 11 }}>{shortRange}</div>
+        )}
+      </div>
+    );
+  }
+
+  const minutes =
+    event.start && event.end
+      ? (event.end.getTime() - event.start.getTime()) / 60000
+      : 30;
+  const titleLines = minutes < 90 ? 1 : minutes < 120 ? 2 : 3;
+  const showTime = minutes >= 45;
+  const showBy = minutes >= 120;
+
+  return (
+    <div
+      title={tooltip}
+      style={{
+        height: "100%",
+        overflow: "hidden",
+        padding: "1px 2px",
+        textAlign: "center",
+        lineHeight: 1.25,
+      }}
+    >
+      <div
+        style={{ ...clampLines(titleLines), fontWeight: "bold", fontSize: 12 }}
+      >
+        {event.title}
+      </div>
+      {showTime && timeRange && <div style={{ fontSize: 11 }}>{timeRange}</div>}
+      {showBy && byLine && (
+        <div style={{ ...clampLines(2), fontSize: 11, marginTop: 2 }}>
+          {byLine}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MeetingRoomCalendar({
   rooms,
   selectDate,
@@ -54,13 +133,15 @@ function MeetingRoomCalendar({
         const timeRange = isMultiDay
           ? `${startLabel} – ${endLabel}`
           : `${moment(event.start).format("HH:mm")} – ${moment(event.end).format("HH:mm")}`;
-        const staffName = event.staffContactDetail?.nameTH || "Unknown";
-        const staffPosition = event.staffContactDetail?.position || "";
+        const staffName =
+          cleanText(event.staffContactDetail?.nameTH) || "Unknown";
+        const staffPosition = cleanText(event.staffContactDetail?.position);
         // Rendered as plain text in eventContent (never as HTML).
         coloredEvent.timeRange = timeRange;
         coloredEvent.byLine = `By ${staffName} ${staffPosition}`.trim();
         if (isMultiDay) {
           coloredEvent.allDay = true;
+          coloredEvent.shortRange = shortDayRange(event.start, event.end);
         }
       }
       if (event.type) {
@@ -204,18 +285,7 @@ function MeetingRoomCalendar({
           minute: "2-digit",
           hour12: false,
         }}
-        eventContent={({ event }: any) => {
-          const { timeRange, byLine } = event.extendedProps || {};
-          return (
-            <div style={{ textAlign: "center", overflow: "hidden" }}>
-              <div style={{ fontWeight: "bold", fontSize: 16 }}>
-                {event.title}
-              </div>
-              {timeRange && <div style={{ fontSize: 13 }}>{timeRange}</div>}
-              {byLine && <div style={{ fontSize: 12 }}>{byLine}</div>}
-            </div>
-          );
-        }}
+        eventContent={({ event }: any) => <EventContent event={event} />}
       />
       <Row className="mt-3">
         <div
