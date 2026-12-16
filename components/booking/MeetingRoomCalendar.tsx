@@ -19,6 +19,8 @@ import moment from "moment";
 import { FULL_CANLENDAR_LICENSE } from "../../config";
 import { Button, Col, Grid, message, Popover, Row, Spin, Tooltip } from "antd";
 import {
+  FullscreenExitOutlined,
+  FullscreenOutlined,
   LeftOutlined,
   LoadingOutlined,
   RightOutlined,
@@ -212,6 +214,7 @@ function MeetingRoomCalendar({
   setSelectDate,
   setBookingInterval,
   roomsLoading = false,
+  toolbarExtra = null,
 }: any): ReactElement {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -221,6 +224,38 @@ function MeetingRoomCalendar({
   const [dragging, setDragging] = useState(false);
   const screens = Grid.useBreakpoint();
   const isPhone = screens.md === false;
+  // Full-window view (?view=full): the calendar fills the browser window.
+  const fullView = !isPhone && router.query.view === "full";
+  const setFullView = (on: boolean) => {
+    const { view, ...rest } = router.query;
+    router.replace(
+      {
+        pathname: router.pathname,
+        query: on ? { ...rest, view: "full" } : rest,
+      },
+      undefined,
+      { shallow: true, scroll: false },
+    );
+  };
+  useEffect(() => {
+    if (!fullView) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden"; // only the calendar scrolls
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // Let an open popup (e.g. new booking) close first.
+      const popupOpen = Array.from(
+        document.querySelectorAll<HTMLElement>(".ant-modal-wrap"),
+      ).some((w) => w.style.display !== "none");
+      if (!popupOpen) setFullView(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fullView]);
   // Re-render every minute so the "past" shading and now-line keep up.
   const [now, setNow] = useState(() => moment());
   useEffect(() => {
@@ -497,6 +532,48 @@ function MeetingRoomCalendar({
     getToSelectDay(selectDate);
   }, [selectDate]);
 
+  // Full view: size the time rows so 07:00–19:00 fills the window exactly
+  // (at least 17px a row; taller on bigger screens). Re-run on resize and
+  // when the multi-day row shows or hides.
+  useEffect(() => {
+    const wrap = gridWrapRef.current;
+    if (!fullView || !wrap) return;
+    let frame = 0;
+    const fit = () => {
+      frame = 0;
+      const header =
+        wrap.querySelector<HTMLElement>(".fc-scrollgrid-section-header")
+          ?.offsetHeight ?? 0;
+      const firstBody = wrap.querySelector<HTMLElement>(
+        ".fc-scrollgrid > tbody > .fc-scrollgrid-section-body:first-child",
+      );
+      const multiDay = firstBody?.offsetHeight ?? 0; // 0 when hidden
+      const divider =
+        wrap.querySelector<HTMLElement>(".fc-timegrid-divider")?.offsetHeight ??
+        0;
+      const rows =
+        wrap.querySelectorAll(".fc-timegrid-slots tbody tr").length || 25;
+      const available = wrap.clientHeight - header - multiDay - divider - 4;
+      const slot = Math.max(17, Math.floor(available / rows));
+      if (wrap.style.getPropertyValue("--slot-h") !== `${slot}px`) {
+        wrap.style.setProperty("--slot-h", `${slot}px`);
+        // Let FullCalendar re-measure slot positions for clicks and drags.
+        calendarRef.current?.getApi().updateSize();
+      }
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(fit);
+    };
+    const resizeObserver = new ResizeObserver(schedule);
+    resizeObserver.observe(wrap);
+    schedule();
+    return () => {
+      cancelAnimationFrame(frame);
+      resizeObserver.disconnect();
+      wrap.style.removeProperty("--slot-h");
+    };
+  }, [fullView, hasMultiDayToday, rooms]);
+
   // ‹ › buttons to page through rooms when they don't all fit.
   const gridWrapRef = useRef<HTMLDivElement>(null);
   const [roomScroll, setRoomScroll] = useState({ left: false, right: false });
@@ -553,7 +630,7 @@ function MeetingRoomCalendar({
       window.removeEventListener("resize", schedule);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPhone]);
+  }, [isPhone, fullView]);
   const scrollRooms = (dir: 1 | -1) => {
     const el = roomScroller();
     if (!el) return;
@@ -650,7 +727,7 @@ function MeetingRoomCalendar({
       window.removeEventListener("keyup", onKeyUp);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPhone]);
+  }, [isPhone, fullView]);
 
   // Several floors on screen: tag each room with its floor, order rooms by
   // floor and draw a divider where a new floor starts.
@@ -701,15 +778,15 @@ function MeetingRoomCalendar({
     [calendarResources, multiFloor],
   );
 
-  return (
+  const calendar = (
     <div
-      className={`booking-calendar${panMode ? ` pan-${panMode}` : ""}${hasMultiDayToday ? "" : " no-multiday"}`}
+      className={`booking-calendar${panMode ? ` pan-${panMode}` : ""}${hasMultiDayToday ? "" : " no-multiday"}${fullView ? " is-fullview" : ""}`}
     >
       <Row
         justify="space-between"
         align="middle"
         wrap={false}
-        className={isPhone ? "my-5" : "my-10"}
+        className={fullView ? "mb-2" : isPhone ? "my-5" : "my-10"}
       >
         <Col>
           <div
@@ -738,6 +815,24 @@ function MeetingRoomCalendar({
             >
               Today
             </Button>
+            {!isPhone && (
+              <Button
+                size="small"
+                shape="round"
+                type={fullView ? "primary" : "default"}
+                icon={
+                  fullView ? <FullscreenExitOutlined /> : <FullscreenOutlined />
+                }
+                onClick={() => setFullView(!fullView)}
+                title={
+                  fullView
+                    ? "Close full view (Esc)"
+                    : "Show the calendar full window"
+                }
+              >
+                {fullView ? "Close" : "Full view"}
+              </Button>
+            )}
           </div>
         </Col>
         <Col>
@@ -762,192 +857,208 @@ function MeetingRoomCalendar({
           onBook={bookRoom}
         />
       ) : (
-        <div ref={gridWrapRef} style={{ position: "relative" }}>
-          {floorDividerCss && <style>{floorDividerCss}</style>}
-          {showSkeleton && (
-            <div
-              style={{
-                position: "absolute",
-                inset: 0,
-                zIndex: 10,
-                background: "#fff",
-              }}
-            >
-              <CalendarLoading />
-            </div>
-          )}
-          {showRefreshing && (
-            <div className="booking-refreshing" role="status">
-              <Spin size="small" /> Updating…
-            </div>
+        <>
+          {fullView && toolbarExtra && (
+            <div className="booking-fullview-toolbar">{toolbarExtra}</div>
           )}
           <div
-            // Zero-height sticky strip: the ‹ › buttons ride along with the
-            // sticky room header while the page scrolls.
-            style={{ position: "sticky", top: 0, height: 0, zIndex: 5 }}
+            ref={gridWrapRef}
+            className="booking-calendar-grid"
+            style={{ position: "relative" }}
           >
-            <div
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 96,
-                right: 0,
-                height: headerHeight,
-                pointerEvents: "none",
-              }}
-            >
-              {roomScroll.left && (
-                <button
-                  type="button"
-                  aria-label="Previous rooms"
-                  className="room-scroll-btn"
-                  style={{ left: 4, pointerEvents: "auto" }}
-                  onClick={() => scrollRooms(-1)}
-                >
-                  <LeftOutlined />
-                </button>
-              )}
-              {roomScroll.right && (
-                <button
-                  type="button"
-                  aria-label="More rooms"
-                  className="room-scroll-btn"
-                  style={{ right: 4, pointerEvents: "auto" }}
-                  onClick={() => scrollRooms(1)}
-                >
-                  <RightOutlined />
-                </button>
-              )}
-            </div>
-          </div>
-          <FullCalendar
-            ref={calendarRef}
-            schedulerLicenseKey={FULL_CANLENDAR_LICENSE}
-            plugins={[
-              timeGridPlugin,
-              interactionPlugin,
-              resourceTimeGridPlugin,
-              scrollGridPlugin,
-            ]}
-            eventClick={handleEventClick}
-            headerToolbar={false}
-            initialView="resourceTimeGridDay"
-            themeSystem="standard"
-            resources={calendarResources}
-            editable={false} // per booking: only your own (see `events`)
-            eventOverlap={false}
-            eventAllow={(dropInfo: any, dragged: any) => {
-              if (dropInfo.allDay) return false;
-              // Resizing a running booking keeps its (past) start: only the end
-              // has to be in the future. Moves can't start in the past.
-              const isResize =
-                dragged?.start &&
-                dropInfo.start.getTime() === dragged.start.getTime();
-              return isResize
-                ? dropInfo.end > currentSlotStart(now).toDate()
-                : !isPastSlot(dropInfo.start, now);
-            }}
-            eventDragStart={() => setDragging(true)}
-            eventDragStop={() => setDragging(false)}
-            eventResizeStart={() => setDragging(true)}
-            eventResizeStop={() => setDragging(false)}
-            eventDrop={handleEventChange}
-            eventResize={(info: any) =>
-              handleEventChange({ ...info, type: "eventResize" })
-            }
-            selectable
-            selectMirror
-            selectOverlap={false}
-            selectAllow={(selectInfo: any) =>
-              !selectInfo.allDay && !isPastSlot(selectInfo.start, now)
-            }
-            select={handleSelect}
-            dayMaxEvents
-            resourceAreaWidth={10}
-            resourceOrder="floorRank,order"
-            resourceLabelContent={({ resource }: any) => {
-              const p = resource.extendedProps || {};
-              const head = (
-                <div className="booking-room-head" tabIndex={0}>
-                  {multiFloor && (
-                    <span className="booking-room-floor">
-                      {floorLabel(p.floor)}
-                    </span>
-                  )}
-                  <span className="booking-room-name">{p.name}</span>
-                  <span className="booking-room-cap">{p.capacity} คน</span>
-                </div>
-              );
-              // Room info on hover/focus; not while panning or dragging.
-              if (panMode === "panning" || dragging) return head;
-              return (
-                <Popover
-                  placement="bottom"
-                  trigger={["hover", "focus"]}
-                  mouseEnterDelay={0.35}
-                  overlayClassName="booking-room-popover"
-                  destroyTooltipOnHide
-                  content={
-                    <RoomInfoCard
-                      room={{
-                        id: resource.id,
-                        name: p.name,
-                        capacity: p.capacity,
-                        floor: p.floor,
-                        description: p.description,
-                        imageUrl: p.imageUrl,
-                      }}
-                      status={roomDayStatus(resource.id, data, selectDate, now)}
-                    />
-                  }
-                >
-                  {head}
-                </Popover>
-              );
-            }}
-            slotMaxTime={"19:00:01"}
-            slotMinTime={"07:00:00"}
-            weekends
-            // Always rendered (toggling it live crashes FullCalendar's
-            // scroll grid); hidden with CSS on days without multi-day bookings.
-            allDaySlot
-            allDayContent={() => (
-              <div className="booking-multiday-label">
-                Multi-day
-                <br />
-                bookings
+            {floorDividerCss && <style>{floorDividerCss}</style>}
+            {showSkeleton && (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  zIndex: 10,
+                  background: "#fff",
+                }}
+              >
+                <CalendarLoading />
               </div>
             )}
-            locale={"en"}
-            events={isSuccess ? [...events, ...pastShade] : pastShade}
-            nowIndicator
-            dayMinWidth={120}
-            stickyFooterScrollbar
-            // Grow to fit all time slots (no inner vertical scrollbar); the
-            // page scrolls and the room header stays visible while it does.
-            height="auto"
-            stickyHeaderDates
-            eventTimeFormat={{
-              hour: "2-digit",
-              minute: "2-digit",
-              hour12: false,
-            }}
-            slotLabelInterval={{ minutes: 30 }}
-            slotLabelFormat={{
-              hour: "2-digit",
-              minute: "2-digit",
-              hour12: false,
-            }}
-            eventContent={({ event }: any) =>
-              // The "past time" shading is a background event: no label.
-              event.display === "background" ? (
-                <></>
-              ) : (
-                <EventContent event={event} dragging={dragging} />
-              )
-            }
-          />
-        </div>
+            {showRefreshing && (
+              <div className="booking-refreshing" role="status">
+                <Spin size="small" /> Updating…
+              </div>
+            )}
+            <div
+              // Zero-height sticky strip: the ‹ › buttons ride along with the
+              // sticky room header while the page scrolls.
+              style={{ position: "sticky", top: 0, height: 0, zIndex: 5 }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 96,
+                  right: 0,
+                  height: headerHeight,
+                  pointerEvents: "none",
+                }}
+              >
+                {roomScroll.left && (
+                  <button
+                    type="button"
+                    aria-label="Previous rooms"
+                    className="room-scroll-btn"
+                    style={{ left: 4, pointerEvents: "auto" }}
+                    onClick={() => scrollRooms(-1)}
+                  >
+                    <LeftOutlined />
+                  </button>
+                )}
+                {roomScroll.right && (
+                  <button
+                    type="button"
+                    aria-label="More rooms"
+                    className="room-scroll-btn"
+                    style={{ right: 4, pointerEvents: "auto" }}
+                    onClick={() => scrollRooms(1)}
+                  >
+                    <RightOutlined />
+                  </button>
+                )}
+              </div>
+            </div>
+            <FullCalendar
+              ref={calendarRef}
+              schedulerLicenseKey={FULL_CANLENDAR_LICENSE}
+              plugins={[
+                timeGridPlugin,
+                interactionPlugin,
+                resourceTimeGridPlugin,
+                scrollGridPlugin,
+              ]}
+              eventClick={handleEventClick}
+              headerToolbar={false}
+              initialView="resourceTimeGridDay"
+              themeSystem="standard"
+              resources={calendarResources}
+              editable={false} // per booking: only your own (see `events`)
+              eventOverlap={false}
+              eventAllow={(dropInfo: any, dragged: any) => {
+                if (dropInfo.allDay) return false;
+                // Resizing a running booking keeps its (past) start: only the end
+                // has to be in the future. Moves can't start in the past.
+                const isResize =
+                  dragged?.start &&
+                  dropInfo.start.getTime() === dragged.start.getTime();
+                return isResize
+                  ? dropInfo.end > currentSlotStart(now).toDate()
+                  : !isPastSlot(dropInfo.start, now);
+              }}
+              eventDragStart={() => setDragging(true)}
+              eventDragStop={() => setDragging(false)}
+              eventResizeStart={() => setDragging(true)}
+              eventResizeStop={() => setDragging(false)}
+              eventDrop={handleEventChange}
+              eventResize={(info: any) =>
+                handleEventChange({ ...info, type: "eventResize" })
+              }
+              selectable
+              selectMirror
+              selectOverlap={false}
+              selectAllow={(selectInfo: any) =>
+                !selectInfo.allDay && !isPastSlot(selectInfo.start, now)
+              }
+              select={handleSelect}
+              dayMaxEvents
+              resourceAreaWidth={10}
+              resourceOrder="floorRank,order"
+              resourceLabelContent={({ resource }: any) => {
+                const p = resource.extendedProps || {};
+                const head = (
+                  <div className="booking-room-head" tabIndex={0}>
+                    {multiFloor && (
+                      <span className="booking-room-floor">
+                        {floorLabel(p.floor)}
+                      </span>
+                    )}
+                    <span className="booking-room-name">{p.name}</span>
+                    <span className="booking-room-cap">{p.capacity} คน</span>
+                  </div>
+                );
+                // Room info on hover/focus; not while panning or dragging.
+                if (panMode === "panning" || dragging) return head;
+                return (
+                  <Popover
+                    placement="bottom"
+                    trigger={["hover", "focus"]}
+                    mouseEnterDelay={0.35}
+                    overlayClassName="booking-room-popover"
+                    destroyTooltipOnHide
+                    content={
+                      <RoomInfoCard
+                        room={{
+                          id: resource.id,
+                          name: p.name,
+                          capacity: p.capacity,
+                          floor: p.floor,
+                          description: p.description,
+                          imageUrl: p.imageUrl,
+                        }}
+                        status={roomDayStatus(
+                          resource.id,
+                          data,
+                          selectDate,
+                          now,
+                        )}
+                      />
+                    }
+                  >
+                    {head}
+                  </Popover>
+                );
+              }}
+              slotMaxTime={"19:00:01"}
+              slotMinTime={"07:00:00"}
+              weekends
+              // Always rendered (toggling it live crashes FullCalendar's
+              // scroll grid); hidden with CSS on days without multi-day bookings.
+              allDaySlot
+              allDayContent={() => (
+                <div className="booking-multiday-label">
+                  Multi-day
+                  <br />
+                  bookings
+                </div>
+              )}
+              locale={"en"}
+              events={isSuccess ? [...events, ...pastShade] : pastShade}
+              nowIndicator
+              dayMinWidth={120}
+              // Page view: grow to fit all time slots and let the page scroll.
+              // Full view: fill the window; rows stretch, and the calendar
+              // scrolls inside if the window is short.
+              stickyFooterScrollbar={!fullView}
+              height={fullView ? "100%" : "auto"}
+              expandRows={fullView}
+              stickyHeaderDates
+              eventTimeFormat={{
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false,
+              }}
+              slotLabelInterval={{ minutes: 30 }}
+              slotLabelFormat={{
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false,
+              }}
+              eventContent={({ event }: any) =>
+                // The "past time" shading is a background event: no label.
+                event.display === "background" ? (
+                  <></>
+                ) : (
+                  <EventContent event={event} dragging={dragging} />
+                )
+              }
+            />
+          </div>
+        </>
       )}
       <QuickCreateBookingModal
         slot={quickSlot}
@@ -1003,6 +1114,20 @@ function MeetingRoomCalendar({
         )}
       </div>
     </div>
+  );
+
+  // Full view: the same calendar in a layer that covers the whole window.
+  return fullView ? (
+    <div
+      className="booking-fullview"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Meeting room calendar, full view"
+    >
+      {calendar}
+    </div>
+  ) : (
+    calendar
   );
 }
 

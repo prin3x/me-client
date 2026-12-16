@@ -1223,3 +1223,48 @@ figure iframe {
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* ---- Full-window calendar view (?view=full) ---- */
+.booking-fullview {
+  position: fixed;
+  inset: 0;
+  z-index: 990; /* below antd popups (1000+) so booking popups still show */
+  background: #fff;
+  padding: 12px 20px 10px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.booking-fullview > .booking-calendar {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.booking-fullview .booking-calendar-grid {
+  flex: 1;
+  min-height: 0;
+}
+.booking-fullview .booking-fullview-toolbar {
+  margin-bottom: 8px;
+}
+.booking-fullview .booking-fullview-toolbar .booking-floor-tabs {
+  margin-bottom: 0;
+}
+.booking-fullview .booking-legend {
+  margin-top: 8px;
+  font-size: 13px;
+}
+/* Full view: time rows sized from the window (see --slot-h in the calendar
+   component); smaller time labels so a row can be as short as 17px. */
+.booking-fullview .fc .fc-timegrid-slot {
+  height: var(--slot-h, 17px) !important;
+  line-height: 16px !important;
+  font-size: 12px !important;
+}
+.booking-fullview .fc .fc-timegrid-slot-label-cushion,
+.booking-fullview .fc .fc-timegrid-slot-label-frame {
+  font-size: 12px !important;
+  line-height: 16px !important;
+  padding: 0 !important;
+}

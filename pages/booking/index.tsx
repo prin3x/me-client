@@ -159,6 +159,7 @@ function BookingMeetingRoom(): ReactElement {
 
   function dateCellRender(value) {
     if (!bookedDays.has(value.format("YYYY-MM-DD"))) return;
+
     return (
       <Badge
         status="success"
@@ -223,6 +224,30 @@ function BookingMeetingRoom(): ReactElement {
     );
   }
 
+  // Floor tabs: shown above the filters, and again inside the calendar's
+  // full-window view.
+  const floorTabsNode =
+    floorTabs.length > 1 ? (
+      <div className="booking-floor-tabs mb-4">
+        <Radio.Group
+          value={floor}
+          onChange={(e) => selectFloor(e.target.value)}
+          buttonStyle="solid"
+        >
+          <Radio.Button value="0">
+            All floors{" "}
+            <span className="booking-floor-count">{allRooms.length}</span>
+          </Radio.Button>
+          {floorTabs.map((t) => (
+            <Radio.Button key={t.floor} value={t.floor}>
+              {floorLabel(t.floor)}{" "}
+              <span className="booking-floor-count">{t.count}</span>
+            </Radio.Button>
+          ))}
+        </Radio.Group>
+      </div>
+    ) : null;
+
   return (
     <LayoutHOC>
       <div className="meeting-room">
@@ -237,30 +262,7 @@ function BookingMeetingRoom(): ReactElement {
                 <Row>
                   <Form form={form} className="flex flex-wrap w-full">
                     <Col xs={24} md={14}>
-                      {floorTabs.length > 1 && (
-                        <div className="booking-floor-tabs mb-4">
-                          <Radio.Group
-                            value={floor}
-                            onChange={(e) => selectFloor(e.target.value)}
-                            buttonStyle="solid"
-                          >
-                            <Radio.Button value="0">
-                              All floors{" "}
-                              <span className="booking-floor-count">
-                                {allRooms.length}
-                              </span>
-                            </Radio.Button>
-                            {floorTabs.map((t) => (
-                              <Radio.Button key={t.floor} value={t.floor}>
-                                {floorLabel(t.floor)}{" "}
-                                <span className="booking-floor-count">
-                                  {t.count}
-                                </span>
-                              </Radio.Button>
-                            ))}
-                          </Radio.Group>
-                        </div>
-                      )}
+                      {floorTabsNode}
                       <Row align="middle" gutter={[12, 12]}>
                         <Col>
                           <Form.Item
@@ -350,6 +352,7 @@ function BookingMeetingRoom(): ReactElement {
           <Col span={24} className="mt-20">
             <MeetingRoomCalendar
               roomsLoading={allRoomsQuery.isLoading}
+              toolbarExtra={floorTabsNode}
               setBookingInterval={setBookingInterval}
               rooms={rooms || []}
               selectDate={selectDate}
