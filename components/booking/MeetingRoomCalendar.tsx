@@ -116,8 +116,15 @@ function EventTooltip({ event, live }: { event: any; live: string }) {
  * tall, so show only what fits for the booking's length; the full details
  * are in the hover tooltip (hidden while dragging).
  */
+/** Plain-language marker on bookings you made (also used in the legend). */
+const YouBadge = () => (
+  <span className="booking-you-badge" title="You booked this">
+    You
+  </span>
+);
+
 function EventContent({ event, dragging }: { event: any; dragging: boolean }) {
-  const { shortRange } = event.extendedProps || {};
+  const { shortRange, isOwn } = event.extendedProps || {};
   // Computed from the live event so it's right immediately after a drag.
   const live =
     event.start && event.end
@@ -142,6 +149,7 @@ function EventContent({ event, dragging }: { event: any; dragging: boolean }) {
     return withTooltip(
       <div style={{ padding: "1px 3px", lineHeight: 1.25 }}>
         <div style={{ ...clampLines(1), fontWeight: "bold", fontSize: 12 }}>
+          {isOwn && <YouBadge />}
           {event.title}
         </div>
         {shortRange && (
@@ -173,6 +181,7 @@ function EventContent({ event, dragging }: { event: any; dragging: boolean }) {
       <div
         style={{ ...clampLines(titleLines), fontWeight: "bold", fontSize: 12 }}
       >
+        {isOwn && <YouBadge />}
         {event.title}
       </div>
       {showTime && live && <div style={{ fontSize: 11 }}>{live}</div>}
@@ -710,26 +719,42 @@ function MeetingRoomCalendar({
         events={data}
         onClose={closeQuickCreate}
       />
-      <Row className="mt-3">
-        <div
-          className="rounded-2xl text-center p-2 font-bold w-24 h-8 leading-4"
-          style={{ backgroundColor: "#5B97F5" }}
-        >
-          Internal
+      <div className="booking-legend mt-3">
+        <div className="booking-legend-item">
+          <div
+            className="rounded-2xl text-center p-2 font-bold w-24 h-8 leading-4"
+            style={{ backgroundColor: "#5B97F5" }}
+          >
+            Internal
+          </div>
         </div>
-        <div
-          className="rounded-2xl text-center p-2 font-bold w-24 h-8 leading-4 ml-3"
-          style={{ backgroundColor: "#F7AB50" }}
-        >
-          External
+        <div className="booking-legend-item">
+          <div
+            className="rounded-2xl text-center p-2 font-bold w-24 h-8 leading-4"
+            style={{ backgroundColor: "#F7AB50" }}
+          >
+            External
+          </div>
         </div>
-        <div
-          className="rounded-2xl text-center p-2 font-bold h-8 leading-4 ml-3 px-4 booking-own-legend"
-          style={{ backgroundColor: "#5B97F5" }}
-        >
-          Your booking
+        <div className="booking-legend-item">
+          <div className="booking-legend-sample booking-own">
+            <YouBadge />
+            Team sync
+          </div>
+          <span>
+            <b>= your booking.</b>{" "}
+            {isPhone
+              ? "Tap it to edit."
+              : "Drag to move it, or drag its bottom edge to change the time."}
+          </span>
         </div>
-      </Row>
+        {!isPhone && (
+          <div className="booking-legend-item">
+            <div className="booking-legend-swatch fc-past-slots-swatch" />
+            <span>Time that has passed</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -883,7 +883,7 @@ figure iframe {
 
 /* Your own bookings: darker left edge + subtle ring. */
 .booking-calendar .fc .booking-own,
-.booking-calendar .booking-own-legend {
+.booking-calendar .booking-legend-sample.booking-own {
   box-shadow:
     inset 4px 0 0 rgba(15, 23, 42, 0.55),
     0 0 0 1px rgba(15, 23, 42, 0.25);
@@ -934,4 +934,56 @@ figure iframe {
 }
 .booking-calendar .fc-scrollgrid-section-sticky > * {
   background: @primary-color;
+}
+
+/* "You" marker on your own bookings and in the legend. */
+.booking-you-badge {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #fff;
+  color: #1e3a8a;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 14px;
+  letter-spacing: 0.2px;
+  vertical-align: 1px;
+}
+
+/* Legend under the calendar, in plain language. */
+.booking-calendar .booking-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  font-size: 14px;
+  color: #334155;
+}
+.booking-calendar .booking-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.booking-calendar .booking-legend-sample {
+  background: #5b97f5;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 6px 10px 6px 12px;
+  white-space: nowrap;
+}
+.booking-calendar .booking-legend-swatch {
+  width: 32px;
+  height: 20px;
+  border-radius: 4px;
+  border: 1px solid #e2e8f0;
+}
+.booking-calendar .fc-past-slots-swatch {
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(100, 116, 139, 0.16) 0 6px,
+    rgba(100, 116, 139, 0.08) 6px 12px
+  );
 }
