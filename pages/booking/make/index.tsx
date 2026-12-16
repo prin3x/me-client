@@ -20,6 +20,8 @@ function MakeBooking({}: Props): ReactElement {
   const [form] = Form.useForm();
   const [makeStatus, setMakeStatus] = useState(EMakeStatus.MAKE);
   const [editFloor, setEditFloor] = useState<string | undefined>();
+  const [formVersion, setFormVersion] = useState(0);
+  const toApi = (m) => moment(m).format("YYYY-MM-DD HH:mm");
   const queryClient = useQueryClient();
 
   // Bookings are cached for 30s; drop that cache after any change so the
@@ -28,14 +30,8 @@ function MakeBooking({}: Props): ReactElement {
 
   const submitRoomBooking = (): void => {
     form.validateFields().then(async (_formValues) => {
-      const startTime =
-        moment(_formValues.startDate).format("YYYY-MM-DD") +
-        " " +
-        moment(_formValues.startHour).format("HH:mm");
-      const endTime =
-        moment(_formValues.endDate).format("YYYY-MM-DD") +
-        " " +
-        moment(_formValues.endHour).format("HH:mm");
+      const startTime = toApi(_formValues.start);
+      const endTime = toApi(_formValues.end);
       let set = {} as any;
       set.title = _formValues.title;
       set.description = _formValues.description;
@@ -70,14 +66,8 @@ function MakeBooking({}: Props): ReactElement {
 
   const updateRoomBooking = async (): Promise<void> => {
     form.validateFields().then(async (_formValues) => {
-      const startTime =
-        moment(_formValues.startDate).format("YYYY-MM-DD") +
-        " " +
-        moment(_formValues.startHour).format("HH:mm");
-      const endTime =
-        moment(_formValues.endDate).format("YYYY-MM-DD") +
-        " " +
-        moment(_formValues.endHour).format("HH:mm");
+      const startTime = toApi(_formValues.start);
+      const endTime = toApi(_formValues.end);
       let set = {} as any;
       set.title = _formValues.title;
       set.description = _formValues.description;
@@ -150,10 +140,8 @@ function MakeBooking({}: Props): ReactElement {
         description: meetingDetails.description,
         floor: meetingDetails.room.floor,
         roomId: meetingDetails.room.id,
-        startDate: moment(meetingDetails.start),
-        startHour: moment(meetingDetails.start),
-        endDate: moment(meetingDetails.end),
-        endHour: moment(meetingDetails.end),
+        start: moment(meetingDetails.start),
+        end: moment(meetingDetails.end),
         creator: meetingDetails.creator?.nameTH,
       });
       setEditFloor(
@@ -161,6 +149,7 @@ function MakeBooking({}: Props): ReactElement {
           ? String(meetingDetails.room.floor)
           : undefined,
       );
+      setFormVersion((v) => v + 1);
     } catch (e) {
       router.push("/");
     }
@@ -176,10 +165,45 @@ function MakeBooking({}: Props): ReactElement {
       if (
         date.isValid() &&
         !date.isBefore(moment(), "day") &&
-        !form.getFieldValue("startDate") &&
-        !form.getFieldValue("endDate")
+        !form.getFieldValue("start") &&
+        !form.getFieldValue("end")
       ) {
-        form.setFieldsValue({ startDate: date, endDate: date.clone() });
+        const q = router.query;
+        const at = (hhmm: unknown) =>
+          typeof hhmm === "string" && /^\d{2}:\d{2}$/.test(hhmm)
+            ? moment(`${router.query.date} ${hhmm}`, "YYYY-MM-DD HH:mm")
+            : undefined;
+        const roomId =
+          typeof q.roomId === "string" && /^\d+$/.test(q.roomId)
+            ? Number(q.roomId)
+            : undefined;
+        const floor = typeof q.floor === "string" ? q.floor : undefined;
+        // Default start: 09:00, or the next half hour if that's today and
+        // already past. The end defaults to 1 hour later.
+        const defaultStart = () => {
+          const nine = moment(`${router.query.date} 09:00`, "YYYY-MM-DD HH:mm");
+          if (!date.isSame(moment(), "day") || moment().isBefore(nine))
+            return nine;
+          const next = moment()
+            .startOf("hour")
+            .add(moment().minutes() < 30 ? 30 : 60, "minutes");
+          return next.hours() < 19 ? next : undefined;
+        };
+        const start = at(q.start) ?? defaultStart();
+        const end = at(q.end) ?? (start && start.clone().add(1, "hour"));
+        // Carried over from the calendar's quick-create ("More options").
+        form.setFieldsValue({
+          ...(start && { start }),
+          ...(end && { end }),
+          ...(typeof q.title === "string" && { title: q.title }),
+          ...((q.type === "internal" || q.type === "external") && {
+            type: q.type,
+          }),
+          ...(floor && { floor }),
+          ...(floor && roomId && { roomId }),
+        });
+        if (floor) setEditFloor(floor);
+        setFormVersion((v) => v + 1);
       }
     }
 
@@ -196,6 +220,7 @@ function MakeBooking({}: Props): ReactElement {
         removeRoomBooking={removeRoomBooking}
         makeStatus={makeStatus}
         initialFloor={editFloor}
+        formVersion={formVersion}
       />
     </LayoutHOC>
   );

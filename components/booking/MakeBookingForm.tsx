@@ -1,17 +1,7 @@
-import {
-  Alert,
-  Button,
-  Col,
-  DatePicker,
-  Form,
-  Input,
-  Row,
-  Select,
-  TimePicker,
-} from "antd";
+import { Alert, Button, Col, DatePicker, Form, Input, Row, Select } from "antd";
 import moment from "moment";
 import { useRouter } from "next/router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "react-query";
 import { _getAllFloors } from "../../services/floor/floor.service";
 import { EMakeStatus } from "../../services/meetingRoom/meeting-room.model";
@@ -19,6 +9,8 @@ import {
   _checkBookingAvailability,
   _getRoomByFloor,
 } from "../../services/meetingRoom/meeting-room.service";
+
+const DISABLED_HOURS = [0, 1, 2, 3, 4, 5, 6, 20, 21, 22, 23];
 
 type Props = {
   submitRoomBooking: () => void;
@@ -28,6 +20,8 @@ type Props = {
   form: any;
   /** Floor of the booking being viewed/edited, so its room list loads. */
   initialFloor?: string;
+  /** Bumped by the page after it fills the form programmatically. */
+  formVersion?: number;
 };
 
 function MakeBookingForm({
@@ -37,17 +31,16 @@ function MakeBookingForm({
   form,
   makeStatus,
   initialFloor,
+  formVersion,
 }: Props) {
   const floorMetaData = useQuery(["available floors"], () => _getAllFloors());
   const [formValues, setFormValues] = useState<any>({});
   const [hourDiff, setHourDiff] = useState(0);
   const [floor, setFloor] = useState<string>("0");
   const [slotConflict, setSlotConflict] = useState<any>(null);
-  const roomsQuery = useQuery(
-    ["rooms", floor],
-    () => _getRoomByFloor(floor),
-    { enabled: floor !== "0" },
-  );
+  const roomsQuery = useQuery(["rooms", floor], () => _getRoomByFloor(floor), {
+    enabled: floor !== "0",
+  });
   const rooms = roomsQuery.data ?? [];
 
   function defaultDisabledDate(current) {
@@ -55,20 +48,42 @@ function MakeBookingForm({
   }
   const onFieldChange = (_formValues) => setFormValues(_formValues);
 
-  function mergeDate(formValues) {
-    const startTime =
-      moment(formValues.startDate).format("YYYY-MM-DD") +
-      " " +
-      moment(formValues.startHour).format("HH:mm");
-    const endTime =
-      moment(formValues.endDate).format("YYYY-MM-DD") +
-      " " +
-      moment(formValues.endHour).format("HH:mm");
-
-    const hourDiff = moment(endTime).diff(moment(startTime), "minutes") / 60;
-
-    return isNaN(hourDiff) ? 0 : hourDiff;
+  /** Hours between the start and end pickers (0 if either is missing). */
+  function hoursBetween(start, end) {
+    if (!start || !end) return 0;
+    const diff = moment(end).diff(moment(start), "minutes") / 60;
+    return isNaN(diff) ? 0 : diff;
   }
+
+  const disabledTime = () => ({ disabledHours: () => DISABLED_HOURS });
+
+  // Start value when its picker opened, to keep the booking's length.
+  const startBeforeEdit = useRef<any>(null);
+
+  /** Like Google Calendar: moving the start keeps the booking's length. */
+  const onValuesChange = (changed, all) => {
+    if (changed.start && makeStatus !== EMakeStatus.READ) {
+      const prevStart = startBeforeEdit.current;
+      const prevEnd = form.getFieldValue("end");
+      const prevLength =
+        prevStart && prevEnd
+          ? moment(prevEnd).diff(moment(prevStart), "minutes")
+          : 0;
+      const length = prevLength > 0 ? prevLength : 60;
+      const end = moment(changed.start).clone().add(length, "minutes");
+      form.setFieldsValue({ end });
+      all = { ...all, end };
+      startBeforeEdit.current = changed.start;
+      form.validateFields(["end"]).catch(() => undefined);
+    }
+    onFieldChange(all);
+  };
+
+  // Values filled in by the page (prefill / loading a booking) don't fire
+  // onValuesChange; resync so hours + availability reflect them.
+  useEffect(() => {
+    if (formVersion) setFormValues(form.getFieldsValue());
+  }, [formVersion, form]);
 
   const selectFloor = (_floor) => {
     setFloor(_floor);
@@ -80,14 +95,8 @@ function MakeBookingForm({
   }, [initialFloor]);
 
   useEffect(() => {
-    if (formValues.endHour && formValues.endDate) {
-      const hourDiff = mergeDate(formValues);
-
-      setHourDiff(hourDiff);
-    }
-
-    return () => setHourDiff(0);
-  }, [formValues]);
+    setHourDiff(hoursBetween(formValues.start, formValues.end));
+  }, [formValues.start, formValues.end]);
 
   useEffect(() => {
     if (makeStatus !== EMakeStatus.MAKE) {
@@ -95,14 +104,14 @@ function MakeBookingForm({
       return;
     }
 
-    const { startDate, startHour, endDate, endHour, roomId } = formValues;
-    if (!startDate || !startHour || !endDate || !endHour || !roomId) {
+    const { roomId } = formValues;
+    if (!formValues.start || !formValues.end || !roomId) {
       setSlotConflict(null);
       return;
     }
 
-    const start = `${moment(startDate).format("YYYY-MM-DD")} ${moment(startHour).format("HH:mm")}`;
-    const end = `${moment(endDate).format("YYYY-MM-DD")} ${moment(endHour).format("HH:mm")}`;
+    const start = moment(formValues.start).format("YYYY-MM-DD HH:mm");
+    const end = moment(formValues.end).format("YYYY-MM-DD HH:mm");
 
     let cancelled = false;
     const timer = setTimeout(() => {
@@ -119,14 +128,7 @@ function MakeBookingForm({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [
-    formValues.startDate,
-    formValues.startHour,
-    formValues.endDate,
-    formValues.endHour,
-    formValues.roomId,
-    makeStatus,
-  ]);
+  }, [formValues.start, formValues.end, formValues.roomId, makeStatus]);
 
   return (
     <Row justify="center" className="w-full meeting-room">
@@ -142,7 +144,7 @@ function MakeBookingForm({
           onFinish={submitRoomBooking}
           form={form}
           colon={false}
-          onValuesChange={(_, form) => onFieldChange(form)}
+          onValuesChange={onValuesChange}
         >
           <Form.Item
             className="font-bold"
@@ -168,102 +170,66 @@ function MakeBookingForm({
               disabled={makeStatus === EMakeStatus.READ}
             />
           </Form.Item>
-          <Row>
-            <Form.Item
-              className="font-bold  strict-error-form-item"
-              name="startDate"
-              label="Start Date"
-              rules={[{ required: true, message: "Please input start date!" }]}
-            >
-              <DatePicker
-                disabledDate={defaultDisabledDate}
-                disabled={makeStatus === EMakeStatus.READ}
-              />
-            </Form.Item>
-            <Form.Item
-              className="font-bold"
-              name="startHour"
-              rules={[{ required: true, message: "Please input start time!" }]}
-            >
-              <TimePicker
-                minuteStep={30}
-                format="HH:mm"
-                style={{ marginLeft: "1rem" }}
-                disabledHours={() => [0, 1, 2, 3, 4, 5, 6, 20, 21, 22, 23]}
-                hideDisabledOptions
-                disabled={makeStatus === EMakeStatus.READ}
-              />
-            </Form.Item>
-          </Row>
+          <Form.Item
+            className="font-bold strict-error-form-item"
+            name="start"
+            label="Start"
+            rules={[{ required: true, message: "Please choose a start" }]}
+          >
+            <DatePicker
+              showTime={{
+                format: "HH:mm",
+                minuteStep: 30,
+                hideDisabledOptions: true,
+                defaultValue: moment("09:00", "HH:mm"),
+              }}
+              format="ddd D MMM YYYY · HH:mm"
+              disabledDate={defaultDisabledDate}
+              disabledTime={disabledTime}
+              disabled={makeStatus === EMakeStatus.READ}
+              placeholder="Select date and time"
+              style={{ width: 260 }}
+              onOpenChange={(open) => {
+                if (open) startBeforeEdit.current = form.getFieldValue("start");
+              }}
+            />
+          </Form.Item>
           <Row>
             <Form.Item
               className="font-bold strict-error-form-item"
-              name="endDate"
-              label="End Date"
-              dependencies={["startDate"]}
+              name="end"
+              label="End"
+              dependencies={["start"]}
               rules={[
-                { required: true, message: "Please input end date!" },
+                { required: true, message: "Please choose an end" },
                 ({ getFieldValue }) => ({
                   validator(_, value) {
-                    const startDate = getFieldValue("startDate");
-                    // Same day is allowed; the end-time rule checks the hours.
                     if (
-                      value &&
-                      (!startDate || !value.isBefore(startDate, "day"))
+                      !value ||
+                      hoursBetween(getFieldValue("start"), value) > 0
                     ) {
                       return Promise.resolve();
                     }
                     return Promise.reject(
-                      new Error(
-                        "Please Select Only Possible Date (not before start date)",
-                      ),
+                      new Error("End must be after the start"),
                     );
                   },
                 }),
               ]}
             >
               <DatePicker
+                showTime={{
+                  format: "HH:mm",
+                  minuteStep: 30,
+                  hideDisabledOptions: true,
+                  defaultValue: moment("10:00", "HH:mm"),
+                }}
+                format="ddd D MMM YYYY · HH:mm"
                 disabledDate={defaultDisabledDate}
+                disabledTime={disabledTime}
                 disabled={makeStatus === EMakeStatus.READ}
-              />
-            </Form.Item>
-            <Form.Item
-              className="font-bold"
-              name="endHour"
-              dependencies={["startHour"]}
-              rules={[
-                { required: true, message: "Please input end time!" },
-                ({ getFieldValue }) => ({
-                  validator(_, value) {
-                    const formValues = {
-                      startDate: getFieldValue("startDate"),
-                      startHour: getFieldValue("startHour"),
-                      endDate: getFieldValue("endDate"),
-                      endHour: value,
-                    };
-
-                    const hourDiff = mergeDate(formValues);
-
-                    if (hourDiff <= 0) {
-                      return Promise.reject(
-                        new Error(
-                          "Please Select Only Possible Time (time after start hour)",
-                        ),
-                      );
-                    }
-                    return Promise.resolve();
-                  },
-                }),
-              ]}
-              // initialValue={filteredAvailableHours[0].value}
-            >
-              <TimePicker
-                minuteStep={30}
-                format="HH:mm"
-                style={{ marginLeft: "1rem" }}
-                disabled={makeStatus === EMakeStatus.READ}
-                disabledHours={() => [0, 1, 2, 3, 4, 5, 6, 20, 21, 22, 23]}
-                hideDisabledOptions
+                placeholder="Select date and time"
+                style={{ width: 260 }}
               />
             </Form.Item>
             {hourDiff > 0 && (
