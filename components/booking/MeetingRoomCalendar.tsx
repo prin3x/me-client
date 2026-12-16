@@ -1,4 +1,4 @@
-import React, { ReactElement, useEffect, useRef, useState } from "react";
+import React, { ReactElement, useEffect, useMemo, useRef } from "react";
 // Calendar
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
@@ -12,7 +12,6 @@ import "@fullcalendar/daygrid/main.css";
 import "@fullcalendar/timegrid/main.css";
 import "@fullcalendar/bootstrap/main.css";
 import moment from "moment";
-import { _getAllRooms } from "../../services/meetingRoom/meeting-room.service";
 import { FULL_CANLENDAR_LICENSE } from "../../config";
 import { Col, Row, Spin } from "antd";
 import {
@@ -45,42 +44,9 @@ function MeetingRoomCalendar({
   const router = useRouter();
   const calendarRef = useRef<any>(null);
   const { data, isLoading, isSuccess } = meetingEventsQuery;
-  const [events, setEvents] = useState([]);
-
-  const onNextButtonClick = () => {
-    const calendarApi = calendarRef.current.getApi();
-    calendarApi.next();
-    setSelectDate(
-      moment(calendarRef?.current?.getApi().getDate()).format("YYYY-MM-DD"),
-    );
-  };
-
-  const onPrevButtonClick = () => {
-    const calendarApi = calendarRef.current.getApi();
-    calendarApi.prev();
-    setSelectDate(
-      moment(calendarRef?.current?.getApi().getDate()).format("YYYY-MM-DD"),
-    );
-  };
-
-  useEffect(() => {
-    const selected = moment(selectDate);
-
-    setBookingInterval({
-      startDate: selected.clone().startOf("month").format("YYYY-MM-DD"),
-      endDate: selected.clone().add(1, "M").endOf("month").format("YYYY-MM-DD"),
-    });
-  }, [selectDate, setBookingInterval]);
-
-  const getToSelectDay = (date: string) => {
-    if (calendarRef.current) {
-      calendarRef.current.getApi().gotoDate(date);
-    }
-  };
-
-  async function findAllCalendarEvent() {
-    if (!data) return;
-    const coloredEvents = data?.map((event) => {
+  const events = useMemo(() => {
+    if (!data) return [];
+    return data.map((event) => {
       const coloredEvent = { ...event };
       if (event.roomId) {
         coloredEvent.start = event.start;
@@ -110,21 +76,43 @@ function MeetingRoomCalendar({
 
       return coloredEvent;
     });
-    setEvents(coloredEvents);
-  }
+  }, [data]);
 
-  const handleEventClick = (clickInfo: any) => {
-    let targetEvent;
-    const { id, url } = clickInfo.event;
-    if (id) {
-      targetEvent = events.find((_item: any) => _item.id.toString() === id);
-      router.push(`/booking/make?id=${targetEvent.id}`);
-    }
+  const onNextButtonClick = () => {
+    const calendarApi = calendarRef.current.getApi();
+    calendarApi.next();
+    setSelectDate(
+      moment(calendarRef?.current?.getApi().getDate()).format("YYYY-MM-DD"),
+    );
+  };
+
+  const onPrevButtonClick = () => {
+    const calendarApi = calendarRef.current.getApi();
+    calendarApi.prev();
+    setSelectDate(
+      moment(calendarRef?.current?.getApi().getDate()).format("YYYY-MM-DD"),
+    );
   };
 
   useEffect(() => {
-    findAllCalendarEvent();
-  }, [data]);
+    const selected = moment(selectDate);
+
+    setBookingInterval({
+      startDate: selected.clone().startOf("month").format("YYYY-MM-DD"),
+      endDate: selected.clone().endOf("month").format("YYYY-MM-DD"),
+    });
+  }, [selectDate, setBookingInterval]);
+
+  const getToSelectDay = (date: string) => {
+    if (calendarRef.current) {
+      calendarRef.current.getApi().gotoDate(date);
+    }
+  };
+
+  const handleEventClick = (clickInfo: any) => {
+    const { id } = clickInfo.event;
+    if (id) router.push(`/booking/make?id=${id}`);
+  };
 
   useEffect(() => {
     getToSelectDay(selectDate);
@@ -140,6 +128,16 @@ function MeetingRoomCalendar({
       i.innerHTML = i.firstChild.nodeValue;
     }
   }, [window]);
+
+  const calendarResources = useMemo(
+    () =>
+      rooms.map((_room) => ({
+        id: String(_room.id),
+        title: `${_room.name} (${_room.capacity} คน)`,
+        order: _room.order,
+      })),
+    [rooms],
+  );
 
   if (isLoading && !window)
     return (
@@ -190,17 +188,7 @@ function MeetingRoomCalendar({
         headerToolbar={false}
         initialView="resourceTimeGridDay"
         themeSystem="standard"
-        resources={(_, successCallback, __) =>
-          successCallback(
-            rooms.map((_room) => {
-              return {
-                id: String(_room.id),
-                title: `${_room.name} (${_room.capacity} คน)`,
-                order: _room.order,
-              };
-            }),
-          )
-        }
+        resources={calendarResources}
         editable
         selectable
         selectMirror

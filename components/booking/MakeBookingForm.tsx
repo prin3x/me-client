@@ -5,7 +5,6 @@ import {
   DatePicker,
   Form,
   Input,
-  message,
   Row,
   Select,
   TimePicker,
@@ -39,24 +38,19 @@ function MakeBookingForm({
   const floorMetaData = useQuery(["available floors"], () => _getAllFloors());
   const [formValues, setFormValues] = useState<any>({});
   const [hourDiff, setHourDiff] = useState(0);
-  const [rooms, setRooms] = useState([]);
   const [floor, setFloor] = useState<string>("0");
   const [slotConflict, setSlotConflict] = useState<any>(null);
+  const roomsQuery = useQuery(
+    ["rooms", floor],
+    () => _getRoomByFloor(floor),
+    { enabled: floor !== "0" },
+  );
+  const rooms = roomsQuery.data ?? [];
 
   function defaultDisabledDate(current) {
     return current < moment().subtract(23, "h");
   }
   const onFieldChange = (_formValues) => setFormValues(_formValues);
-
-  const getAllRooms = async (floor: string) => {
-    let res;
-    try {
-      res = await _getRoomByFloor(floor);
-      setRooms(res);
-    } catch (e) {
-      message.error("Cannot get rooms");
-    }
-  };
 
   function mergeDate(formValues) {
     const startTime =
@@ -77,13 +71,6 @@ function MakeBookingForm({
     setFloor(_floor);
     form.setFieldsValue({ room: undefined });
   };
-
-  useEffect(() => {
-    if (floor === "0") return setRooms([]);
-    getAllRooms(floor);
-
-    return () => setRooms([]);
-  }, [floor]);
 
   useEffect(() => {
     if (formValues.endHour && formValues.endDate) {
@@ -111,18 +98,28 @@ function MakeBookingForm({
     const end = `${moment(endDate).format("YYYY-MM-DD")} ${moment(endHour).format("HH:mm")}`;
 
     let cancelled = false;
-    _checkBookingAvailability(start, end, roomId)
-      .then((conflict) => {
-        if (!cancelled) setSlotConflict(conflict || null);
-      })
-      .catch(() => {
-        if (!cancelled) setSlotConflict(null);
-      });
+    const timer = setTimeout(() => {
+      _checkBookingAvailability(start, end, roomId)
+        .then((conflict) => {
+          if (!cancelled) setSlotConflict(conflict || null);
+        })
+        .catch(() => {
+          if (!cancelled) setSlotConflict(null);
+        });
+    }, 300);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [formValues, makeStatus]);
+  }, [
+    formValues.startDate,
+    formValues.startHour,
+    formValues.endDate,
+    formValues.endHour,
+    formValues.roomId,
+    makeStatus,
+  ]);
 
   return (
     <Row justify="center" className="w-full meeting-room">

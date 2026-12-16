@@ -3,12 +3,12 @@ import {
   CaretRightOutlined,
   PlusOutlined,
 } from "@ant-design/icons";
-import { Badge, Button, Calendar, Col, Form, message, Row, Select } from "antd";
+import { Badge, Button, Calendar, Col, Form, Row, Select } from "antd";
 import moment from "moment";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import React, { ReactElement, useEffect, useState } from "react";
+import React, { ReactElement, useState } from "react";
 import { useQuery } from "react-query";
 import BookingMeetingHero from "../../components/booking/BookingMeetingHero";
 import LayoutHOC from "../../layout/LayoutHOC";
@@ -16,7 +16,6 @@ import { ListQueryCalendarDTO } from "../../services/calendar/calendar.model";
 import { _getAllFloors } from "../../services/floor/floor.service";
 import {
   _getAllBookingEvents,
-  _getAllRooms,
   _getRoomByFloor,
 } from "../../services/meetingRoom/meeting-room.service";
 
@@ -27,18 +26,26 @@ const MeetingRoomCalendar = dynamic(
   },
 );
 
+function monthInterval(date = moment()) {
+  return {
+    startDate: date.clone().startOf("month").format("YYYY-MM-DD"),
+    endDate: date.clone().endOf("month").format("YYYY-MM-DD"),
+  };
+}
+
 function BookingMeetingRoom(): ReactElement {
   const [selectDate, setSelectDate] = useState(moment().format("YYYY-MM-DD"));
   const floorMetaData = useQuery(["available floors"], () => _getAllFloors());
-  const [rooms, setRooms] = useState([]);
   const [floor, setFloor] = useState<string>("0");
   const router = useRouter();
   const [form] = Form.useForm();
   const [selectedRoomId, setSelectedRoomId] = useState<number>(0);
-  const [bookingInterval, setBookingInterval] = useState({
-    startDate: moment().startOf("month").format("YYYY-MM-DD"),
-    endDate: moment().add(1, "M").endOf("month").format("YYYY-MM-DD"),
-  });
+  const [bookingInterval, setBookingInterval] = useState(monthInterval);
+
+  const roomsQuery = useQuery(["rooms", floor], () =>
+    _getRoomByFloor(floor || "0")
+  );
+  const rooms = roomsQuery.data ?? [];
 
   const meetingEventsQuery = useQuery(
     ["meeting-events", bookingInterval],
@@ -57,46 +64,28 @@ function BookingMeetingRoom(): ReactElement {
     setSelectDate(date.format("YYYY-MM-DD"));
   }
 
-  const getAllRooms = async (floor: string = "") => {
-    let res;
-    try {
-      res = await _getRoomByFloor(floor);
-      setRooms(res);
-    } catch (e) {
-      message.error("Cannot fetch rooms");
-    }
-  };
-
   const selectFloor = (_floor) => {
     setFloor(_floor);
     form.setFieldsValue({ room: undefined });
   };
 
-  function getListData(value) {
-    let badge;
-    if (!meetingEventsQuery.isSuccess) return;
-    const result = meetingEventsQuery.data.find((_item) =>
-      moment(_item?.start).startOf("day").isSame(value.startOf("day")),
-    );
-    if (result) {
-      badge = {
-        type: "success",
-      };
+  const bookedDays = React.useMemo(() => {
+    const days = new Set<string>();
+    if (!meetingEventsQuery.data) return days;
+    for (const item of meetingEventsQuery.data) {
+      if (item?.start) days.add(moment(item.start).format("YYYY-MM-DD"));
     }
-
-    return badge;
-  }
+    return days;
+  }, [meetingEventsQuery.data]);
 
   function dateCellRender(value) {
-    const badge = getListData(value);
-    if (badge) {
-      return (
-        <Badge
-          status={badge.type}
-          style={{ position: "absolute", bottom: -16, left: 16 }}
-        />
-      );
-    }
+    if (!bookedDays.has(value.format("YYYY-MM-DD"))) return;
+    return (
+      <Badge
+        status="success"
+        style={{ position: "absolute", bottom: -16, left: 16 }}
+      />
+    );
   }
 
   const onSelectRoomId = (_values) => {
@@ -121,15 +110,8 @@ function BookingMeetingRoom(): ReactElement {
                 <div
                   className="h-12 cursor-pointer"
                   onClick={() => {
-                    const newValue = value.clone();
-                    newValue.month(current.month() - 2);
-                    const setNewMettingInterval = {
-                      startDate: newValue.startOf("month").format("YYYY-MM-DD"),
-                      endDate: newValue
-                        .add(1, "M")
-                        .endOf("month")
-                        .format("YYYY-MM-DD"),
-                    };
+                    const newValue = value.clone().subtract(1, "month");
+                    const setNewMettingInterval = monthInterval(newValue);
                     setBookingInterval(setNewMettingInterval);
                     onChange(newValue);
                   }}
@@ -146,15 +128,8 @@ function BookingMeetingRoom(): ReactElement {
                 <div
                   className="h-12 cursor-pointer"
                   onClick={() => {
-                    const newValue = value.clone();
-                    newValue.month(current.month());
-                    const setNewMettingInterval = {
-                      startDate: newValue.startOf("month").format("YYYY-MM-DD"),
-                      endDate: newValue
-                        .add(1, "M")
-                        .endOf("month")
-                        .format("YYYY-MM-DD"),
-                    };
+                    const newValue = value.clone().add(1, "month");
+                    const setNewMettingInterval = monthInterval(newValue);
                     setBookingInterval(setNewMettingInterval);
                     onChange(newValue);
                   }}
@@ -168,10 +143,6 @@ function BookingMeetingRoom(): ReactElement {
       </div>
     );
   }
-
-  useEffect(() => {
-    getAllRooms(floor || "0");
-  }, [floor]);
 
   return (
     <LayoutHOC>
