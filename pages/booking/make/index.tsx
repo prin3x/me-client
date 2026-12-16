@@ -19,6 +19,7 @@ function MakeBooking({}: Props): ReactElement {
   const router = useRouter();
   const [form] = Form.useForm();
   const [makeStatus, setMakeStatus] = useState(EMakeStatus.MAKE);
+  const [editFloor, setEditFloor] = useState<string | undefined>();
   const queryClient = useQueryClient();
 
   // Bookings are cached for 30s; drop that cache after any change so the
@@ -148,13 +149,18 @@ function MakeBooking({}: Props): ReactElement {
         title: meetingDetails.title,
         description: meetingDetails.description,
         floor: meetingDetails.room.floor,
-        roomId: meetingDetails.room.name,
+        roomId: meetingDetails.room.id,
         startDate: moment(meetingDetails.start),
         startHour: moment(meetingDetails.start),
         endDate: moment(meetingDetails.end),
         endHour: moment(meetingDetails.end),
         creator: meetingDetails.creator?.nameTH,
       });
+      setEditFloor(
+        meetingDetails.room?.floor != null
+          ? String(meetingDetails.room.floor)
+          : undefined,
+      );
     } catch (e) {
       router.push("/");
     }
@@ -189,6 +195,7 @@ function MakeBooking({}: Props): ReactElement {
         updateRoomBooking={updateRoomBooking}
         removeRoomBooking={removeRoomBooking}
         makeStatus={makeStatus}
+        initialFloor={editFloor}
       />
     </LayoutHOC>
   );

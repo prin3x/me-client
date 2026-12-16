@@ -26,6 +26,8 @@ type Props = {
   removeRoomBooking: () => Promise<void>;
   makeStatus: EMakeStatus;
   form: any;
+  /** Floor of the booking being viewed/edited, so its room list loads. */
+  initialFloor?: string;
 };
 
 function MakeBookingForm({
@@ -34,6 +36,7 @@ function MakeBookingForm({
   removeRoomBooking,
   form,
   makeStatus,
+  initialFloor,
 }: Props) {
   const floorMetaData = useQuery(["available floors"], () => _getAllFloors());
   const [formValues, setFormValues] = useState<any>({});
@@ -69,8 +72,12 @@ function MakeBookingForm({
 
   const selectFloor = (_floor) => {
     setFloor(_floor);
-    form.setFieldsValue({ room: undefined });
+    form.setFieldsValue({ roomId: undefined });
   };
+
+  useEffect(() => {
+    if (initialFloor) setFloor(String(initialFloor));
+  }, [initialFloor]);
 
   useEffect(() => {
     if (formValues.endHour && formValues.endDate) {
