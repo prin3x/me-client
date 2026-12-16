@@ -17,7 +17,7 @@ import "@fullcalendar/daygrid/main.css"; // all-day row of the time grid uses da
 import "@fullcalendar/timegrid/main.css";
 import moment from "moment";
 import { FULL_CANLENDAR_LICENSE } from "../../config";
-import { Button, Col, Grid, message, Row, Spin, Tooltip } from "antd";
+import { Button, Col, Grid, message, Popover, Row, Spin, Tooltip } from "antd";
 import {
   LeftOutlined,
   LoadingOutlined,
@@ -35,6 +35,7 @@ import QuickCreateBookingModal, {
 } from "./QuickCreateBookingModal";
 import MobileDayList from "./MobileDayList";
 import CalendarLoading from "./CalendarLoading";
+import RoomInfoCard, { roomDayStatus } from "./RoomInfoCard";
 import {
   apiErrorMessage,
   currentSlotStart,
@@ -676,6 +677,8 @@ function MeetingRoomCalendar({
         floorStart,
         name: _room.name,
         capacity: _room.capacity,
+        description: _room.description,
+        imageUrl: _room.imageUrl,
       };
     });
   }, [rooms, floorsShown]);
@@ -864,11 +867,8 @@ function MeetingRoomCalendar({
             resourceOrder="floorRank,order"
             resourceLabelContent={({ resource }: any) => {
               const p = resource.extendedProps || {};
-              return (
-                <div
-                  className="booking-room-head"
-                  title={`${p.name} · ${floorLabel(p.floor)}`}
-                >
+              const head = (
+                <div className="booking-room-head" tabIndex={0}>
                   {multiFloor && (
                     <span className="booking-room-floor">
                       {floorLabel(p.floor)}
@@ -877,6 +877,32 @@ function MeetingRoomCalendar({
                   <span className="booking-room-name">{p.name}</span>
                   <span className="booking-room-cap">{p.capacity} คน</span>
                 </div>
+              );
+              // Room info on hover/focus; not while panning or dragging.
+              if (panMode === "panning" || dragging) return head;
+              return (
+                <Popover
+                  placement="bottom"
+                  trigger={["hover", "focus"]}
+                  mouseEnterDelay={0.35}
+                  overlayClassName="booking-room-popover"
+                  destroyTooltipOnHide
+                  content={
+                    <RoomInfoCard
+                      room={{
+                        id: resource.id,
+                        name: p.name,
+                        capacity: p.capacity,
+                        floor: p.floor,
+                        description: p.description,
+                        imageUrl: p.imageUrl,
+                      }}
+                      status={roomDayStatus(resource.id, data, selectDate, now)}
+                    />
+                  }
+                >
+                  {head}
+                </Popover>
               );
             }}
             slotMaxTime={"19:00:01"}

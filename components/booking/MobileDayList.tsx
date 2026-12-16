@@ -1,6 +1,7 @@
 import { Button, Empty, Tag } from "antd";
 import moment from "moment";
 import React from "react";
+import { roomDayStatus } from "./RoomInfoCard";
 import {
   floorLabel,
   groupRoomsByFloor,
@@ -86,6 +87,39 @@ function MobileDayList({ day, rooms, events, userId, onOpen, onBook }: Props) {
             Book
           </Button>
         </div>
+        {clean(room.description) && (
+          <div
+            style={{
+              fontSize: 12,
+              color: "#64748b",
+              marginTop: 2,
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+            }}
+          >
+            {clean(room.description)}
+          </div>
+        )}
+        {(() => {
+          // Today only: is it free right now? (Other days list bookings.)
+          if (!dayStart.isSame(now, "day") || bookings.length === 0)
+            return null;
+          const status = roomDayStatus(room.id, events, day, now);
+          return (
+            <div
+              style={{
+                fontSize: 12,
+                fontWeight: 600,
+                marginTop: 4,
+                color: status.tone === "busy" ? "#b91c1c" : "#15803d",
+              }}
+            >
+              {status.text}
+            </div>
+          );
+        })()}
         {bookings.length === 0 ? (
           <div style={{ color: "#16a34a", fontSize: 13, marginTop: 6 }}>
             Free all day
