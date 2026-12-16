@@ -8,8 +8,8 @@ import moment from "moment";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import React, { ReactElement, useState } from "react";
-import { useQuery } from "react-query";
+import React, { ReactElement, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "react-query";
 import BookingMeetingHero from "../../components/booking/BookingMeetingHero";
 import LayoutHOC from "../../layout/LayoutHOC";
 import { ListQueryCalendarDTO } from "../../services/calendar/calendar.model";
@@ -33,6 +33,16 @@ function monthInterval(date = moment()) {
   };
 }
 
+type BookingInterval = ReturnType<typeof monthInterval>;
+
+function fetchMonthEvents(interval: BookingInterval) {
+  const q: ListQueryCalendarDTO = {
+    startDate: interval.startDate,
+    endDate: interval.endDate,
+  };
+  return _getAllBookingEvents(q);
+}
+
 function BookingMeetingRoom(): ReactElement {
   const [selectDate, setSelectDate] = useState(moment().format("YYYY-MM-DD"));
   const floorMetaData = useQuery(["available floors"], () => _getAllFloors());
@@ -47,16 +57,25 @@ function BookingMeetingRoom(): ReactElement {
   );
   const rooms = roomsQuery.data ?? [];
 
+  const queryClient = useQueryClient();
   const meetingEventsQuery = useQuery(
     ["meeting-events", bookingInterval],
-    () => {
-      let q: ListQueryCalendarDTO = {
-        startDate: bookingInterval.startDate,
-        endDate: bookingInterval.endDate,
-      };
-      return _getAllBookingEvents(q);
-    },
+    () => fetchMonthEvents(bookingInterval),
+    // Keep showing the current month while the next one loads (no blank flash).
+    { keepPreviousData: true },
   );
+
+  // Preload the neighbouring months so month/day navigation feels instant.
+  useEffect(() => {
+    if (!meetingEventsQuery.isSuccess) return;
+    const base = moment(bookingInterval.startDate);
+    for (const offset of [-1, 1]) {
+      const interval = monthInterval(base.clone().add(offset, "month"));
+      queryClient.prefetchQuery(["meeting-events", interval], () =>
+        fetchMonthEvents(interval),
+      );
+    }
+  }, [bookingInterval, meetingEventsQuery.isSuccess, queryClient]);
 
   function onPanelChange(value, mode) {}
 

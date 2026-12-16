@@ -1,16 +1,12 @@
 import React, { ReactElement, useEffect, useMemo, useRef } from "react";
 // Calendar
 import FullCalendar from "@fullcalendar/react";
-import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
-import bootstrapPlugin from "@fullcalendar/bootstrap";
-import resourceTimelinePlugin from "@fullcalendar/resource-timeline"; // a plugin!
 import resourceTimeGridPlugin from "@fullcalendar/resource-timegrid";
 import "@fullcalendar/common/main.css";
-import "@fullcalendar/daygrid/main.css";
+import "@fullcalendar/daygrid/main.css"; // all-day row of the time grid uses daygrid styles
 import "@fullcalendar/timegrid/main.css";
-import "@fullcalendar/bootstrap/main.css";
 import moment from "moment";
 import { FULL_CANLENDAR_LICENSE } from "../../config";
 import { Col, Row, Spin } from "antd";
@@ -60,7 +56,9 @@ function MeetingRoomCalendar({
           : `${moment(event.start).format("HH:mm")} – ${moment(event.end).format("HH:mm")}`;
         const staffName = event.staffContactDetail?.nameTH || "Unknown";
         const staffPosition = event.staffContactDetail?.position || "";
-        coloredEvent.title = `<div style="font-weight: bold;text-align: center; font-size: 16px">${event.title}</div><div style="text-align: center; font-size: 13px">${timeRange}</div><div style="text-align: center; font-size: 12px">By ${staffName} ${staffPosition}</div>`;
+        // Rendered as plain text in eventContent (never as HTML).
+        coloredEvent.timeRange = timeRange;
+        coloredEvent.byLine = `By ${staffName} ${staffPosition}`.trim();
         if (isMultiDay) {
           coloredEvent.allDay = true;
         }
@@ -176,14 +174,7 @@ function MeetingRoomCalendar({
       <FullCalendar
         ref={calendarRef}
         schedulerLicenseKey={FULL_CANLENDAR_LICENSE}
-        plugins={[
-          dayGridPlugin,
-          timeGridPlugin,
-          interactionPlugin,
-          bootstrapPlugin,
-          resourceTimelinePlugin,
-          resourceTimeGridPlugin,
-        ]}
+        plugins={[timeGridPlugin, interactionPlugin, resourceTimeGridPlugin]}
         eventClick={handleEventClick}
         headerToolbar={false}
         initialView="resourceTimeGridDay"
@@ -214,7 +205,16 @@ function MeetingRoomCalendar({
           hour12: false,
         }}
         eventContent={({ event }: any) => {
-          return { html: event.title };
+          const { timeRange, byLine } = event.extendedProps || {};
+          return (
+            <div style={{ textAlign: "center", overflow: "hidden" }}>
+              <div style={{ fontWeight: "bold", fontSize: 16 }}>
+                {event.title}
+              </div>
+              {timeRange && <div style={{ fontSize: 13 }}>{timeRange}</div>}
+              {byLine && <div style={{ fontSize: 12 }}>{byLine}</div>}
+            </div>
+          );
         }}
       />
       <Row className="mt-3">

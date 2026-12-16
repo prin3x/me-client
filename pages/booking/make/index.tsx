@@ -1,7 +1,8 @@
-import { Form, message } from "antd";
+import { Form, message, Modal } from "antd";
 import moment from "moment";
 import { useRouter } from "next/router";
 import { ReactElement, useEffect, useState } from "react";
+import { useQueryClient } from "react-query";
 import MakeBookingForm from "../../../components/booking/MakeBookingForm";
 import LayoutHOC from "../../../layout/LayoutHOC";
 import { EMakeStatus } from "../../../services/meetingRoom/meeting-room.model";
@@ -18,6 +19,11 @@ function MakeBooking({}: Props): ReactElement {
   const router = useRouter();
   const [form] = Form.useForm();
   const [makeStatus, setMakeStatus] = useState(EMakeStatus.MAKE);
+  const queryClient = useQueryClient();
+
+  // Bookings are cached for 30s; drop that cache after any change so the
+  // calendar shows the new state immediately when we navigate back.
+  const refreshBookings = () => queryClient.invalidateQueries("meeting-events");
 
   const submitRoomBooking = (): void => {
     form.validateFields().then(async (_formValues) => {
@@ -40,6 +46,7 @@ function MakeBooking({}: Props): ReactElement {
 
       try {
         await _createBooking(set);
+        await refreshBookings();
         message.success("Created Successfully");
         router.push("/booking/");
       } catch (e) {
@@ -81,6 +88,7 @@ function MakeBooking({}: Props): ReactElement {
 
       try {
         await _updateMeetingEvent(router.query.id, set);
+        await refreshBookings();
         message.success("Updated Successfully");
         router.push("/booking/");
       } catch (e) {
@@ -102,13 +110,29 @@ function MakeBooking({}: Props): ReactElement {
   };
 
   const removeRoomBooking = async (): Promise<void> => {
-    try {
-      await _removeMeetingEvent(router.query.id);
-      message.success("Updated Successfully");
-      router.push("/booking/");
-    } catch (e) {
-      message.error(e.response.message);
-    }
+    Modal.confirm({
+      title: "Delete this booking?",
+      content: "This cannot be undone.",
+      okText: "Delete",
+      okType: "danger",
+      cancelText: "Cancel",
+      onOk: async () => {
+        try {
+          await _removeMeetingEvent(router.query.id);
+          await refreshBookings();
+          message.success("Deleted Successfully");
+          router.push("/booking/");
+        } catch (e) {
+          const apiMessage =
+            e?.response?.data?.message || e?.response?.data?.error;
+          message.error(
+            Array.isArray(apiMessage)
+              ? apiMessage.join(", ")
+              : apiMessage || "Delete failed",
+          );
+        }
+      },
+    });
   };
 
   async function getMeetingDetailsFromId(id) {
@@ -140,6 +164,17 @@ function MakeBooking({}: Props): ReactElement {
     const id = +router.query.id;
     if (id) {
       getMeetingDetailsFromId(id);
+    } else if (typeof router.query.date === "string") {
+      // Prefill the day picked on the booking calendar (new bookings only).
+      const date = moment(router.query.date, "YYYY-MM-DD", true);
+      if (
+        date.isValid() &&
+        !date.isBefore(moment(), "day") &&
+        !form.getFieldValue("startDate") &&
+        !form.getFieldValue("endDate")
+      ) {
+        form.setFieldsValue({ startDate: date, endDate: date.clone() });
+      }
     }
 
     return () => setMakeStatus(EMakeStatus.MAKE);

@@ -198,12 +198,17 @@ function MakeBookingForm({
                 { required: true, message: "Please input end date!" },
                 ({ getFieldValue }) => ({
                   validator(_, value) {
-                    if (value && getFieldValue("startDate").isBefore(value)) {
+                    const startDate = getFieldValue("startDate");
+                    // Same day is allowed; the end-time rule checks the hours.
+                    if (
+                      value &&
+                      (!startDate || !value.isBefore(startDate, "day"))
+                    ) {
                       return Promise.resolve();
                     }
                     return Promise.reject(
                       new Error(
-                        "Please Select Only Possible Date (Day after start date)",
+                        "Please Select Only Possible Date (not before start date)",
                       ),
                     );
                   },
